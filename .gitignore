@@ -1,0 +1,25 @@
+# Godot 4 cache and generated files
+.godot/
+.import/
+*.translation
+export_presets.cfg
+.mono/
+data_*/
+mono_crash.*.json
+
+# Capturas de testes locais e backups temporarios
+_backup_prototipo_antigo/
+screenshots/
+shots_cinema/
+shots_final/
+shots_passo3/
+_shots_fix_natural/
+_shots_passo1/
+_shots_passo2/
+
+# Arquivos temporarios do sistema
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+*.log
