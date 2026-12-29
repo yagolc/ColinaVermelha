@@ -200,6 +200,7 @@ const BATTLE_ORDER: Array[String] = [
 	"1.3",
 	"2.1",
 	"2.2",
+	"2.3",
 	"3.1",
 ]
 
@@ -388,6 +389,43 @@ const BATTLES: Array[Dictionary] = [
 		"unlock_mode": "all",
 	},
 	{
+		"id": "2.3",
+		"act": 2,
+		"act_title": "Ato II (Climax) · Guerra das Capitanias",
+		"title": "Ato II (Climax) · A Travessia do Rio Dourado",
+		"short_title": "2.3 Rio Dourado",
+		"enemy_faction": "confederacao_aguas",
+		"enemy_faction_name": "Confederacao das Aguas",
+		"enemy_color": Color(0.16, 0.68, 0.72, 1.0),
+		"biome": "Rio largo turquesa, 2 vaus de pedra, varzeas de lama e 2 barcacas",
+		"weather": "Brisa ribeirinha e sol dourado",
+		"boss_name": "Baltazar das Aguas",
+		"boss_title": "Almirante do Jacare de Ouro",
+		"boss_archetype": "Calculista · Controla os Vaus e Chama a Guarda Sob Pressao",
+		"duel_style": "calculista",
+		"briefing": "A ultima passagem antes das planicies da Costa Alta pertence a Confederacao das Aguas.\nO Almirante Baltazar das Aguas fechou o Rio Dourado com lanceiros de margem, arqueiros atras da correnteza e duas barcacas de suprimento abastecendo a defesa.\nA varzea de lama trava cavalaria e quem atravessa fora dos dois vaus de pedra vira alvo facil. Incendeie as duas barcacas, quebre o bloqueio e derrube Baltazar!",
+		"rival_quote": "'Voce venceu na colina, na serra e na mata... mas no meu rio, o peso da sua armadura trabalha para mim.' — Baltazar das Aguas",
+		"basic_obj_by_rank": {
+			"recruta": "Atravessar o Rio Dourado pelos vaus firmes e segurar a cabeca de ponte ate o reforco aliado.",
+			"cabo": "Romper a guarda da margem norte e garantir a travessia segura da coluna pelo rio.",
+			"capitao": "Conquistar a margem norte sem deixar a Companhia atolar na varzea de lama.",
+			"coronel": "Neutralizar o bloqueio ribeirinho e assegurar a rota de suprimento para o Ato III.",
+			"general": "Esmagar a defesa fluvial da Confederacao das Aguas e abrir caminho para a Costa Alta.",
+		},
+		"feat_obj_by_rank": {
+			"recruta": "Incendiar as 2 Barcacas de Suprimento e derrotar Baltazar das Aguas -> Promocao (+1 Patente).",
+			"cabo": "Destruir as 2 Barcacas e vencer Baltazar das Aguas apesar da guarda ribeirinha -> Promocao (+1 Patente).",
+			"capitao": "Queimar as 2 Barcacas nos flancos do rio e derrotar Baltazar das Aguas -> Promocao (+1 Patente).",
+			"coronel": "Incendiar as 2 Barcacas e derrotar o Almirante Baltazar das Aguas -> Promocao a GRANDE GENERAL.",
+			"general": "Incendiar as 2 Barcacas e derrotar Baltazar das Aguas dominando os vaus -> Senhor dos Rios.",
+		},
+		"reward_fame_basic": 75,
+		"reward_fame_feat": 155,
+		"promotion_target": "general",
+		"unlock_requires": ["2.2"],
+		"unlock_mode": "all",
+	},
+	{
 		"id": "3.1",
 		"act": 3,
 		"act_title": "Ato III (Final) · A Coroa do Planalto",
@@ -421,7 +459,7 @@ const BATTLES: Array[Dictionary] = [
 		"reward_fame_basic": 100,
 		"reward_fame_feat": 200,
 		"promotion_target": "general",
-		"unlock_requires": ["2.2"],
+		"unlock_requires": ["2.3"],
 		"unlock_mode": "all",
 	},
 ]
@@ -659,6 +697,8 @@ static func get_battle_feat_obj(battle_id: String, rank_id: String) -> String:
 
 
 static func is_battle_unlocked_for_statuses(battle_id: String, statuses: Dictionary) -> bool:
+	if str(statuses.get(battle_id, "pendente")) != "pendente":
+		return true
 	var b := get_battle(battle_id)
 	var reqs: Array = b.get("unlock_requires", [])
 	if reqs.is_empty():
@@ -755,6 +795,9 @@ static func _build_teodoro_dialogue(sergeant_status: String, rank_order: int, se
 		elif rank_order >= 4 or selected_battle == "3.1":
 			line_saved = "'O Imperio da Costa Alta trouxe armadura polida e cavalaria de parada, mas nao tem metade da garra de quem saiu da lama do Vau Seco. De a ordem, General — eu marcho na primeira linha contigo!'"
 			hint_saved = "Na Batalha 3.1, respeite a carga montada de Dom Henrique e use Aparar Perfeito ou Lanca Fincada."
+		elif selected_battle == "2.3":
+			line_saved = "'Baltazar das Aguas acha que rio largo e lama seguram o Planalto! Nao meta o cavalo no meio do lodo: passe pelos dois vaus de pedra, queime as barcacas e enfrente o Jacare de Ouro na margem norte!'"
+			hint_saved = "Dica do Veterano: Na 2.3, use os 2 vaus de pedra firme (Oeste e Leste) e aperte [G] para focar o esquadrao!"
 		elif rank_order >= 3 or selected_battle == "2.2":
 			line_saved = "'Olho vivo nessa mata fechada! Dona Catarina nao luta como soldado da chapada — ela morde pelas costas e some na chuva. Nao deixe seus flancos abertos nem quando ela chamar duelo.'"
 			hint_saved = "Dica do Veterano: Na 2.2, destrua os 3 postos de emboscada antes de se isolar contra Dona Catarina."
@@ -889,8 +932,8 @@ static func _build_helena_dialogue(
 		return {
 			"name": "CRONISTA HELENA",
 			"role": "Cronista-Mor do Planalto Unificado",
-			"line": "'Selo fechado em cera dourada: de Soldado Raso no Vau Seco a Grande General que derrubou a Coroa de Ferro. Ate Baltazar da Confederacao das Aguas enviou embaixadores jurando lealdade ao Gaviao-Real!'",
-			"hint": "Todas as 6 batalhas estao abertas no Mapa de Guerra para novas estrategias e maestria de armas.",
+			"line": "'Selo fechado em cera dourada: de Soldado Raso no Vau Seco a Grande General que derrubou a Coroa de Ferro. Todas as seis Capitanias do Brasil Medieval agora reconhecem o estandarte do Gaviao-Real!'",
+			"hint": "Todas as 7 batalhas e 6 Capitanias estao abertas no Mapa de Guerra para novas estrategias e maestria de armas.",
 		}
 
 	var spec_note := ""
@@ -917,6 +960,9 @@ static func _build_helena_dialogue(
 		"2.2":
 			line = "'A %s (%s) transformou a floresta em cemiterio de exercitos. %s usa falsos duelos para atrair comandantes enquanto seus capitaes atacam pelos flancos.%s'" % [cap_name, cap_emblem, boss, spec_note]
 			hint = "Destruir os 3 postos de emboscada reduz a pressao dos flancos antes do confronto final com Dona Catarina."
+		"2.3":
+			line = "'A %s (%s) enfim abandonou a neutralidade e fechou a travessia do Rio Dourado. %s e um almirante calculista: usa a varzea de lama para travar cargas e chama sua guarda assim que sente pressao.%s'" % [cap_name, cap_emblem, boss, spec_note]
+			hint = "Cruze pelos 2 vaus firmes (Oeste/Leste), incendeie as 2 barcacas e use [G] Foco de Esquadrao para romper a guarda!"
 		_:
 			line = "'Enfim diante do %s (%s). %s combina cavalaria pesada e Aura de Fama propria — e o apice da guerra civil. Quem vencer hoje escreve o destino de todas as seis Capitanias.%s'" % [cap_name, cap_emblem, boss, spec_note]
 			hint = "Batalha Final do Ato III! Revise seu Plano Pre-Batalha, Pontos de Comando e Maestria da arma."
@@ -1130,6 +1176,35 @@ const BATTLE_OPENING_CUTSCENES: Dictionary = {
 				"speaker_role": "Ala da Floresta",
 				"speaker_color": Color(0.42, 0.94, 0.92, 1.0),
 				"text": "Nao confie em silencio nessa mata! Vamos queimar os tres postos de emboscada antes que a Onca feche a armadilha sobre nos!",
+				"hero_anim": "cheer",
+				"sfx": "drum",
+			},
+		],
+	},
+	"2.3": {
+		"beats": [
+			{
+				"duration": 4.6,
+				"cam_mode": "battle_vista",
+				"speaker": "CRONISTA HELENA",
+				"speaker_role": "Ato II (Climax) · O Rio Dourado",
+				"speaker_color": Color(0.96, 0.82, 0.38, 1.0),
+				"text": "As aguas turquesa da Confederacao fecham a estrada para o litoral. Duas barcacas de suprimento abastecem os lanceiros de margem sob o estandarte do Jacare de Ouro.",
+				"sfx": "horn",
+				"title_card": {
+					"kicker": "ATO II (CLIMAX) · BATALHA 2.3",
+					"name": "A TRAVESSIA DO RIO DOURADO",
+					"subtitle": "Coroa do Planalto  vs.  Confederacao das Aguas",
+					"accent": Color(0.18, 0.78, 0.80, 1.0),
+				},
+			},
+			{
+				"duration": 3.8,
+				"cam_mode": "hero_front",
+				"speaker": "TENENTE BENTO",
+				"speaker_role": "Ala da Travessia",
+				"speaker_color": Color(0.42, 0.94, 0.92, 1.0),
+				"text": "A lama no centro trava ate cavalo! Passe pelos dois vaus de pedra firme, incendeie as barcacas e aperte [G] quando quiser que o esquadrao feche no mesmo alvo!",
 				"hero_anim": "cheer",
 				"sfx": "drum",
 			},
@@ -1377,6 +1452,49 @@ const BOSS_INTRO_CUTSCENES: Dictionary = {
 				"speaker_role": "Alerta de Emboscada",
 				"speaker_color": Color(0.42, 0.94, 0.92, 1.0),
 				"text": "Ela e rapida e finta sem parar! Nao de as costas para a mata quando o duelo abrir!",
+				"hero_anim": "attack",
+				"sfx": "ui_equip",
+			},
+		],
+	},
+	"baltazar_aguas": {
+		"boss_name": "ALMIRANTE BALTAZAR DAS AGUAS",
+		"boss_title": "SENHOR DA CONFEDERACAO DAS AGUAS",
+		"archetype": "CALCULISTA · GUARDA DO JACARE DE OURO",
+		"faction_color": Color(0.14, 0.66, 0.70, 1.0),
+		"accent_color": Color(0.96, 0.80, 0.30, 1.0),
+		"burst_color": Color(0.24, 0.90, 0.92, 1.0),
+		"shake": 0.84,
+		"beats": [
+			{
+				"duration": 2.4,
+				"cam_mode": "boss_low_push",
+				"speaker": "BALTAZAR DAS AGUAS",
+				"speaker_role": "Confederacao das Aguas · Jacare de Ouro",
+				"speaker_color": Color(0.28, 0.92, 0.94, 1.0),
+				"text": "Atravessaram meus vaus sob flecha e ainda respiram... Impressionante. Pena que o Rio Dourado cobra pedagio em sangue!",
+				"boss_anim": "attack",
+				"sfx": "boss_sting",
+				"burst": true,
+			},
+			{
+				"duration": 3.5,
+				"cam_mode": "boss_orbit_card",
+				"speaker": "BALTAZAR DAS AGUAS",
+				"speaker_role": "Almirante do Jacare de Ouro",
+				"speaker_color": Color(0.28, 0.92, 0.94, 1.0),
+				"text": "Cada correnteza, cada barranco e cada lanca aqui foi calculada antes de voce nascer. Se quiser a passagem para a Costa Alta, tome da minha mao!",
+				"boss_anim": "heavy",
+				"sfx": "duel_horn",
+				"show_boss_card": true,
+			},
+			{
+				"duration": 2.1,
+				"cam_mode": "hero_faceoff",
+				"speaker": "TENENTE BENTO",
+				"speaker_role": "Aviso de Margem",
+				"speaker_color": Color(0.42, 0.94, 0.92, 1.0),
+				"text": "Cuidado com o alcance da alabarda dele! Leia a guarda nas 3 direcoes e use [G] para o esquadrao quebrar a escolta!",
 				"hero_anim": "attack",
 				"sfx": "ui_equip",
 			},

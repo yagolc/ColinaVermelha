@@ -78,6 +78,7 @@ var boss_feint_cd := 0.0
 var strategist_taunt_cd := 0.0
 var strategist_summon_cd := 7.5
 var catarina_ambush_triggered := false
+var baltazar_guard_called := false
 var shield_bash_cd := 2.6
 var heavy_cd_timer := 4.6
 var charge_cd_timer := 2.8
@@ -125,6 +126,7 @@ func is_boss_role() -> bool:
 		"general_lourenco",
 		"marechal_severino",
 		"dona_catarina",
+		"baltazar_aguas",
 		"dom_henrique",
 	]
 
@@ -286,6 +288,16 @@ func setup(p_role: String, p_is_ally: bool, p_slot: int, p_difficulty := "padrao
 			has_shield_intact = false
 			heavy_radius = 4.6
 			unit_name = "Dona Catarina da Mata"
+		"baltazar_aguas":
+			max_hp = 960.0 * e_hp_m
+			max_posture = 225.0 * e_hp_m
+			base_speed = 6.0 if is_vet else 5.6
+			attack_damage = 31.0 * e_dmg_m
+			attack_range = 3.55
+			attack_cooldown = 1.56 * e_cd_m
+			has_shield_intact = false
+			heavy_radius = 5.2
+			unit_name = "Baltazar das Aguas"
 		"dom_henrique":
 			max_hp = 1180.0 * e_hp_m
 			max_posture = 265.0 * e_hp_m
@@ -308,6 +320,8 @@ func _faction_troop_name(base_title: String) -> String:
 			return "%s da Serra Negra" % base_title
 		"mata_fechada":
 			return "%s da Mata" % base_title
+		"confederacao_aguas":
+			return "%s das Aguas" % base_title
 		"costa_alta":
 			return "%s Imperial" % base_title
 		_:
@@ -854,6 +868,12 @@ func step_ai(
 		base_speed += 0.80
 		attack_cooldown *= 0.86
 		boss_event.emit(self, "catarina_ambush")
+	elif role == "baltazar_aguas" and not baltazar_guard_called and hp <= max_hp * 0.58:
+		baltazar_guard_called = true
+		boss_enraged = true
+		base_speed += 0.72
+		attack_cooldown *= 0.85
+		boss_event.emit(self, "baltazar_tide_guard")
 	elif role == "dom_henrique" and not boss_enraged and hp <= max_hp * 0.55:
 		boss_enraged = true
 		base_speed += 0.90
@@ -1054,8 +1074,12 @@ func step_ai(
 
 	var opponents := enemies if is_ally else allies
 	var target: Node3D = null
+	var focus_tgt_raw: Variant = formation_ctx.get("focus_target", null)
+	var focus_tgt: VauUnit = (focus_tgt_raw as VauUnit) if (is_ally and is_instance_valid(focus_tgt_raw) and focus_tgt_raw is VauUnit and (focus_tgt_raw as VauUnit).alive) else null
 	if duel_active and is_duel_boss and hero.alive:
 		target = hero
+	elif focus_tgt != null:
+		target = focus_tgt
 	elif role == "alferes" and not duel_active and sergeant_ref and is_instance_valid(sergeant_ref) and sergeant_ref.alive:
 		var d_hero := global_position.distance_to(hero.global_position) if hero.alive else 999.0
 		var d_sgt := global_position.distance_to(sergeant_ref.global_position)
@@ -1067,12 +1091,19 @@ func step_ai(
 	var spd := base_speed * VauTerrain.get_speed_multiplier(global_position.x, global_position.z)
 
 	if is_ally:
+		if focus_tgt != null:
+			spd *= 1.16
 		var slot_off := Vector3(float((slot_index % 2) * 2 - 1) * (2.2 + float(int(slot_index / 4)) * 1.1), 0.0, 2.2 + float(int(slot_index / 2)) * 1.4)
 		var follow_hero_pt := hero.global_position + slot_off
 		var sgt_alive := sergeant_ref != null and is_instance_valid(sergeant_ref) and sergeant_ref.alive
 
+		# ORDEM DE FOCO [G] (Smash & Grab): aliados cercam e pressionam o alvo focado!
+		if focus_tgt != null and not (duel_active and focus_tgt == duel_boss) and regroup_timer <= 0.0:
+			var ang_f := float(slot_index) * 1.45
+			var ring_pt := focus_tgt.global_position + Vector3(cos(ang_f) * 2.1, 0.0, sin(ang_f) * 2.1)
+			desired = focus_tgt.global_position if global_position.distance_to(focus_tgt.global_position) <= 4.2 else ring_pt
 		# COMANDO DE CABO / CAPITAO+: Formacoes reais [Z] Cunha, [X] Muralha e [C] Pinca!
-		if in_cabo_squad and formation_mode != "none" and hero.alive:
+		elif in_cabo_squad and formation_mode != "none" and hero.alive:
 			var h_fwd: Vector3 = formation_ctx.get("hero_fwd", hero.forward_dir)
 			var h_right := Vector3(-h_fwd.z, 0.0, h_fwd.x)
 			var order_active: bool = bool(formation_ctx.get("order_active", false))

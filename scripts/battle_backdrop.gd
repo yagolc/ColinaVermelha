@@ -132,6 +132,8 @@ func set_map_mode(map_id: String) -> void:
 	match map_id:
 		"2.1":
 			enemy_faction = "serra_negra"
+		"2.3":
+			enemy_faction = "confederacao_aguas"
 		"3.1":
 			enemy_faction = "costa_alta"
 		_:
@@ -182,6 +184,15 @@ func _layout_troops_for_map(map_id: String) -> void:
 				az = ridge_z + 3.0 + float(row_i) * 2.2 + jitter_z
 				ez = ridge_z - 3.0 - float(row_i) * 2.2 - jitter_z
 
+			"2.3":
+				# Margens laterais do Rio Dourado: colunas aliadas ao sul e lanceiros da Confederacao ao norte
+				var riv_x := (-47.0 + float(col_i) * 1.65) if is_west else (22.5 + float(col_i) * 1.65)
+				ax = riv_x + jitter_x
+				ex = riv_x - jitter_x
+				var rz23 := VauTerrain.get_river_2_3_center_z(riv_x)
+				az = rz23 + 7.5 + float(row_i) * 2.1 + jitter_z
+				ez = rz23 - 7.5 - float(row_i) * 2.1 - jitter_z
+
 			"3.1":
 				# Alas massivas em guerra aberta diante das muralhas da Cidadela Imperial
 				var wing_x := (-49.0 + float(col_i) * 1.85) if is_west else (22.0 + float(col_i) * 1.85)
@@ -218,6 +229,10 @@ func _layout_banners_for_map(map_id: String) -> void:
 			xs = [-30.0, -22.0, 22.0, 30.0]
 			ally_zs = [6.0, 4.0, 4.0, 6.0]
 			enemy_zs = [-12.0, -14.0, -14.0, -12.0]
+		"2.3":
+			xs = [-38.0, -26.0, 26.0, 38.0]
+			ally_zs = [12.0, 10.0, 10.0, 12.0]
+			enemy_zs = [-14.0, -15.0, -15.0, -14.0]
 		"3.1":
 			xs = [-42.0, -28.0, 28.0, 42.0]
 			ally_zs = [6.0, 5.0, 5.0, 6.0]

@@ -7,17 +7,19 @@ extends Node3D
 ## - "1.3": A Passagem da Colina Vermelha (subida ingreme de barro vermelho, palicada, torre no cume)
 ## - "2.1": O Desfiladeiro da Neblina (garganta rochosa da Serra Negra, muralha e portao norte)
 ## - "2.2": O Cerco da Onca na Mata (bacia florestal sob temporal, 3 trilhas, 3 acampamentos de emboscada)
+## - "2.3": A Travessia do Rio Dourado (rio largo turquesa, 2 vaus de pedra, varzeas de lama, docas norte)
 ## - "3.1": A Batalha da Coroa de Ferro (planicie costeira e grande Cidadela Imperial de Pedra)
 
 const MAP_HALF_SIZE := 58.0
 const GRID_RES := 68
-const VALID_MAPS: Array[String] = ["1.1", "1.2", "1.3", "2.1", "2.2", "3.1"]
+const VALID_MAPS: Array[String] = ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1"]
 
 static var active_map := "1.1"
 
 var terrain_mesh_instance: MeshInstance3D
 var terrain_meshes: Dictionary = {}
 var water_mesh_instance: MeshInstance3D
+var river_2_3_mesh: MeshInstance3D
 var coastal_stream_mesh: MeshInstance3D
 
 var decor_root: Node3D
@@ -27,6 +29,7 @@ var decor_1_2: Node3D
 var decor_1_3: Node3D
 var decor_2_1: Node3D
 var decor_2_2: Node3D
+var decor_2_3: Node3D
 var decor_3_1: Node3D
 
 var rain_mm: MultiMeshInstance3D
@@ -47,6 +50,10 @@ var env_anim_time := 0.0
 
 static func get_river_center_z(x: float) -> float:
 	return sin(x * 0.065) * 4.5 - 2.0
+
+
+static func get_river_2_3_center_z(x: float) -> float:
+	return sin(x * 0.055) * 3.8 - 1.5
 
 
 static func get_trail_center_x(z: float) -> float:
@@ -96,6 +103,17 @@ static func is_in_mud(x: float, z: float) -> bool:
 		var b2 := Vector2(x - 11.0, z - 3.0).length() < 5.6
 		var b3 := Vector2(x - 1.0, z + 10.0).length() < 5.5
 		return b1 or b2 or b3
+	if active_map == "2.3":
+		# Rio Dourado: varzea larga de lama e agua funda fora dos 2 vaus de pedra (x ~ -17 e x ~ +17)
+		var rz23 := get_river_2_3_center_z(x)
+		var d_riv := absf(z - rz23)
+		if d_riv > 9.4:
+			return false
+		if absf(x + 17.0) < 5.6:
+			return false
+		if absf(x - 17.0) < 5.6:
+			return false
+		return true
 	if active_map == "3.1":
 		# Riacho costeiro raso no extremo leste da planicie
 		return x > 28.0 and x < 41.0 and z > -24.0 and z < 34.0
@@ -126,6 +144,8 @@ static func get_speed_multiplier(x: float, z: float) -> float:
 		if is_in_woods(x, z):
 			return 0.86
 		return 1.0
+	if active_map == "2.3":
+		return 0.58 if is_in_mud(x, z) else 1.0
 	if active_map == "3.1":
 		return 0.72 if is_in_mud(x, z) else 1.0
 	if active_map == "1.1":
@@ -189,6 +209,19 @@ static func get_height(x: float, z: float) -> float:
 			var c3 := exp(-pow(Vector2(x, z + 25.0).length() / 8.5, 2.0))
 			var flat_c := clampf(1.0 - maxf(c1, maxf(c2, c3)) * 0.72, 0.25, 1.0)
 			return (basin + trail_rut) * flat_c + bog_dip + rim
+
+		"2.3":
+			# A Travessia do Rio Dourado (Confederacao das Aguas): rio largo turquesa + 2 vaus de pedra firme + cais norte
+			var h23 := 0.20 * sin(x * 0.07) * cos(z * 0.065)
+			var rz23 := get_river_2_3_center_z(x)
+			var dr23 := absf(z - rz23)
+			var riv_dip := -1.45 * exp(-pow(dr23 / 8.8, 2.0) * 1.35)
+			var ford_w := 0.82 * exp(-(pow((x + 17.0) / 5.6, 2.0) + pow(dr23 / 9.2, 2.0)) * 1.25)
+			var ford_e := 0.82 * exp(-(pow((x - 17.0) / 5.6, 2.0) + pow(dr23 / 9.2, 2.0)) * 1.25)
+			var north_pier := 1.85 * clampf((-z - 14.0) / 9.0, 0.0, 1.0)
+			var south_bank := clampf((z - 14.0) * 0.09, 0.0, 1.8)
+			var edge_bluffs := clampf((absf(x) - 39.0) * 0.26, 0.0, 4.6)
+			return h23 + riv_dip + ford_w + ford_e + north_pier + south_bank + edge_bluffs
 
 		"3.1":
 			# A Batalha da Coroa de Ferro: planicie costeira aberta + terraco da Cidadela + riacho a leste
@@ -305,6 +338,21 @@ static func get_map_atmosphere(map_id: String) -> Dictionary:
 				"sun_rotation_deg": Vector3(-52.0, -24.0, 0.0),
 				"rain": true,
 			}
+		"2.3":
+			# A Travessia do Rio Dourado: sol dourado sobre nevoa ribeirinha turquesa
+			return {
+				"sky_top_color": Color(0.14, 0.44, 0.58),
+				"sky_horizon_color": Color(0.76, 0.84, 0.76),
+				"ground_bottom_color": Color(0.14, 0.22, 0.20),
+				"ground_horizon_color": Color(0.46, 0.62, 0.58),
+				"ambient_light_energy": 0.76,
+				"fog_light_color": Color(0.58, 0.78, 0.76),
+				"fog_density": 0.0058,
+				"sun_color": Color(1.0, 0.92, 0.72),
+				"sun_energy": 1.40,
+				"sun_rotation_deg": Vector3(-34.0, -30.0, 0.0),
+				"rain": false,
+			}
 		"3.1":
 			# Batalha da Coroa de Ferro: crepusculo epico dourado-violeta diante da Cidadela
 			return {
@@ -359,6 +407,7 @@ func _ready() -> void:
 	add_child(terrain_mesh_instance)
 
 	_build_shallow_water()
+	_build_river_2_3_water()
 	_build_coastal_stream_water()
 
 	decor_root = Node3D.new()
@@ -403,6 +452,9 @@ func _ensure_map_built(map_id: String) -> void:
 		"2.2":
 			decor_2_2 = container
 			_build_map_2_2_decor(container)
+		"2.3":
+			decor_2_3 = container
+			_build_map_2_3_decor(container)
 		"3.1":
 			decor_3_1 = container
 			_build_map_3_1_decor(container)
@@ -420,6 +472,8 @@ func set_active_map(map_id: String) -> void:
 		terrain_mesh_instance.mesh = terrain_meshes[active_map]
 	if water_mesh_instance:
 		water_mesh_instance.visible = (active_map == "1.1") and not is_greybox
+	if river_2_3_mesh:
+		river_2_3_mesh.visible = (active_map == "2.3") and not is_greybox
 	if coastal_stream_mesh:
 		coastal_stream_mesh.visible = (active_map == "3.1") and not is_greybox
 
@@ -592,6 +646,28 @@ func _sample_vertex_color(p: Vector3) -> Color:
 				col5 = col5.lerp(camp_dirt, 0.70)
 			return col5
 
+		"2.3":
+			# Travessia do Rio Dourado: margens verde-ouro, lama turva no leito, 2 vaus de pedra clara e cais norte
+			var bank_grass := Color(0.24, 0.44, 0.28)
+			var sand_gold := Color(0.66, 0.56, 0.34)
+			var river_mud := Color(0.18, 0.22, 0.20)
+			var stone_ford := Color(0.68, 0.65, 0.54)
+			var dock_stone := Color(0.46, 0.45, 0.42)
+			var n23 := 0.5 + 0.5 * sin(p.x * 0.16 + cos(p.z * 0.14) * 1.4)
+			var col23 := bank_grass.lerp(sand_gold, n23 * 0.42)
+			var rz23 := get_river_2_3_center_z(p.x)
+			var dr23 := absf(p.z - rz23)
+			if dr23 < 11.5:
+				col23 = col23.lerp(sand_gold, clampf(1.0 - dr23 / 11.5, 0.0, 0.62))
+			if dr23 < 9.6:
+				if absf(p.x + 17.0) < 5.6 or absf(p.x - 17.0) < 5.6:
+					col23 = col23.lerp(stone_ford, 0.86)
+				else:
+					col23 = col23.lerp(river_mud, 0.88)
+			if p.z < -17.5 and absf(p.x) < 28.0:
+				col23 = col23.lerp(dock_stone, clampf((-p.z - 17.5) / 6.5, 0.0, 0.74))
+			return col23
+
 		"3.1":
 			# Batalha da Coroa de Ferro: planicie costeira, lajes da Cidadela, riacho arenoso
 			var coastal_grass := Color(0.32, 0.42, 0.24)
@@ -655,6 +731,23 @@ func _build_shallow_water() -> void:
 	water_mesh_instance.position = Vector3(0.0, -0.78, -2.0)
 	water_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water_mesh_instance)
+
+
+func _build_river_2_3_water() -> void:
+	river_2_3_mesh = MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(MAP_HALF_SIZE * 2.0, 21.0)
+	river_2_3_mesh.mesh = plane
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color(0.14, 0.58, 0.62, 0.66)
+	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wmat.roughness = 0.16
+	wmat.metallic = 0.22
+	river_2_3_mesh.material_override = wmat
+	river_2_3_mesh.position = Vector3(0.0, -0.60, -1.5)
+	river_2_3_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	river_2_3_mesh.visible = false
+	add_child(river_2_3_mesh)
 
 
 func _build_coastal_stream_water() -> void:
@@ -1381,6 +1474,62 @@ func _build_map_2_2_decor(parent_node: Node3D) -> void:
 
 
 # ==============================================================================
+# MAPA 2.3: A TRAVESSIA DO RIO DOURADO (CONFEDERACAO DAS AGUAS)
+# ==============================================================================
+
+func _build_map_2_3_decor(parent_node: Node3D) -> void:
+	var river_leaf := VisualFactory.get_mat("aguas23_leaf", Color(0.14, 0.36, 0.22), 0.88)
+	var river_rock := VisualFactory.get_mat("aguas23_rock", Color(0.36, 0.38, 0.36), 0.94)
+	var cap_aguas: Dictionary = StoryData.get_capitania("confederacao_aguas")
+	var ag_primary: Color = cap_aguas.get("color", Color(0.16, 0.68, 0.72))
+	var ag_accent: Color = cap_aguas.get("accent", Color(0.92, 0.76, 0.28))
+
+	# Marcos de pedra e tochas guiando os 2 Vaus Firmes (Oeste x=-17 e Leste x=+17)
+	for fx: float in [-17.0, 17.0]:
+		var rz_f := get_river_2_3_center_z(fx)
+		_place_rock(parent_node, Vector2(fx - 5.2, rz_f + 7.5), 18.0, 1.05, true, river_rock)
+		_place_rock(parent_node, Vector2(fx + 5.2, rz_f + 7.5), -24.0, 1.05, true, river_rock)
+		_place_torch(parent_node, Vector2(fx - 4.8, rz_f - 8.2), true)
+		_place_torch(parent_node, Vector2(fx + 4.8, rz_f - 8.2), false)
+		_spawn_banner(Vector2(fx, rz_f - 10.5), "confederacao_aguas", parent_node, 180.0, 0.98)
+
+	# Cais fortificado e acampamento naval de Baltazar na margem norte (z = -20..-28)
+	_place_palisade(parent_node, Vector2(-10.5, -18.5), 8.0, 0.95)
+	_place_palisade(parent_node, Vector2(10.5, -18.5), -8.0, 0.95)
+	_place_palisade(parent_node, Vector2(-28.0, -17.0), 22.0, 0.92)
+	_place_palisade(parent_node, Vector2(28.0, -17.0), -22.0, 0.92)
+
+	_place_prop(parent_node, "prop_tent", Vector2(-7.5, -26.5), 14.0, 1.15, 0.0, ag_primary, ag_accent, 0.45)
+	_place_prop(parent_node, "prop_tent", Vector2(7.5, -26.5), -14.0, 1.15, 0.0, ag_primary, ag_accent, 0.45)
+	_place_prop(parent_node, "prop_tent", Vector2(0.0, -29.5), 0.0, 1.32, 0.0, ag_primary, ag_accent, 0.50)
+	_place_prop(parent_node, "prop_crate", Vector2(-3.5, -24.0), 22.0, 1.1)
+	_place_prop(parent_node, "prop_barrel", Vector2(3.5, -24.0), 40.0, 1.1)
+	_place_torch(parent_node, Vector2(-4.5, -25.0), true)
+	_place_torch(parent_node, Vector2(4.5, -25.0), true)
+	for bx: float in [-22.0, -9.0, 0.0, 9.0, 22.0]:
+		_spawn_banner(Vector2(bx, -26.0), "confederacao_aguas", parent_node, 180.0, 1.10)
+
+	# Pedras ribeirinhas e arvores nas margens externas (mantendo os 2 vaus limpos)
+	for rp: Vector2 in [
+		Vector2(-34.0, -8.0), Vector2(-36.0, 8.0), Vector2(34.0, -8.0), Vector2(36.0, 8.0),
+		Vector2(-2.5, -13.0), Vector2(2.5, -13.0), Vector2(-30.0, -24.0), Vector2(30.0, -24.0),
+	]:
+		_place_rock(parent_node, rp, rp.x * 5.0, 1.18, false, river_rock)
+
+	for tp: Vector2 in [
+		Vector2(-37.0, -18.0), Vector2(-39.0, 15.0), Vector2(-32.0, 26.0),
+		Vector2(37.0, -18.0), Vector2(39.0, 15.0), Vector2(32.0, 26.0),
+		Vector2(-28.0, 18.0), Vector2(28.0, 18.0),
+	]:
+		_place_tree(parent_node, "prop_tree_mata", tp, tp.x * 9.0, 1.08, river_leaf)
+
+	# Base aliada na margem sul + tenda medica
+	_place_medic_tent(parent_node, Vector2(-12.0, 26.0), 14.0)
+	_spawn_banner(Vector2(-8.0, 29.0), "coroa_planalto", parent_node)
+	_spawn_banner(Vector2(8.0, 29.0), "coroa_planalto", parent_node)
+
+
+# ==============================================================================
 # MAPA 3.1: A BATALHA DA COROA DE FERRO (IMPERIO DA COSTA ALTA)
 # ==============================================================================
 
@@ -1481,6 +1630,8 @@ func set_greybox_mode(enabled: bool) -> void:
 		terrain_mesh_instance.material_override = greybox_terrain_mat if enabled else terrain_material
 	if water_mesh_instance:
 		water_mesh_instance.visible = (active_map == "1.1") and not enabled
+	if river_2_3_mesh:
+		river_2_3_mesh.visible = (active_map == "2.3") and not enabled
 	if coastal_stream_mesh:
 		coastal_stream_mesh.visible = (active_map == "3.1") and not enabled
 	if decor_root:

@@ -31,18 +31,19 @@ var sergeant_status := "ativo" # ativo, salvo, caido
 var bento_status := "saudavel" # saudavel, ferido
 var bento_exp := 1
 
-# Status de todas as 6 batalhas + campos legados sincronizados para compatibilidade 100%
+# Status de todas as 7 batalhas + campos legados sincronizados para compatibilidade 100%
 var battle_statuses: Dictionary = {
 	"1.1": "pendente",
 	"1.2": "pendente",
 	"1.3": "pendente",
 	"2.1": "pendente",
 	"2.2": "pendente",
+	"2.3": "pendente",
 	"3.1": "pendente",
 }
 var battle_1_1_status := "pendente" # pendente, basica, promovido
 var battle_1_2_status := "pendente" # pendente, basica, promovido, destaque_cabo
-var selected_battle := "1.1" # 1.1, 1.2, 1.3, 2.1, 2.2, 3.1
+var selected_battle := "1.1" # 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 3.1
 var campaign_completed := false
 var prologue_seen := false
 
@@ -106,6 +107,7 @@ func reset_new_campaign(save_now := true) -> void:
 		"1.3": "pendente",
 		"2.1": "pendente",
 		"2.2": "pendente",
+		"2.3": "pendente",
 		"3.1": "pendente",
 	}
 	_sync_legacy_battle_fields()
@@ -820,6 +822,7 @@ func load_from_disk() -> bool:
 		"1.3": "pendente",
 		"2.1": "pendente",
 		"2.2": "pendente",
+		"2.3": "pendente",
 		"3.1": "pendente",
 	}
 	var bs: Variant = d.get("battle_statuses", {})

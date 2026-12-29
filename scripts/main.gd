@@ -752,6 +752,8 @@ func _unhandled_input(event: InputEvent) -> void:
 						hero.begin_heavy_charge()
 				elif kc == KEY_F:
 					hero.try_guard_break(_get_valid_lock_target())
+				elif kc == KEY_G:
+					director.toggle_squad_focus_order(_get_valid_lock_target())
 				elif kc == KEY_Q:
 					_toggle_lock_on()
 				elif kc == KEY_1:
@@ -1081,13 +1083,61 @@ func _step_autotest(dt: float) -> void:
 		campaign.battle_statuses["2.2"] = "promovido"
 		campaign.fame = 420
 		campaign.save_to_disk()
+		# Valida a nova Batalha 2.3 (Confederacao das Aguas · Baltazar), Foco [G] e Execucao For Honor!
+		_launch_battle("2.3")
+		var mud_center := VauTerrain.is_in_mud(0.0, VauTerrain.get_river_2_3_center_z(0.0))
+		var ford_west_dry := not VauTerrain.is_in_mud(-17.0, VauTerrain.get_river_2_3_center_z(-17.0))
+		var ford_east_dry := not VauTerrain.is_in_mud(17.0, VauTerrain.get_river_2_3_center_z(17.0))
+		var focus_ok := director.toggle_squad_focus_order(director.active_boss)
+		var baltazar_ok := is_instance_valid(director.active_boss) and director.active_boss.role == "baltazar_aguas"
+		# Testa Execucao For Honor em um inimigo comum com golpe forte
+		var exec_before := director.executions_landed
+		var victim: VauUnit = null
+		for en in director.enemies:
+			if is_instance_valid(en) and en.alive and not en.is_boss_role():
+				victim = en
+				break
+		if victim != null:
+			victim.hp = 10.0
+			hero.global_position = victim.global_position + Vector3(0.0, 0.0, 1.8)
+			hero.forward_dir = Vector3(0.0, 0.0, -1.0)
+			director._on_hero_attack({
+				"kind": "heavy",
+				"origin": hero.global_position,
+				"forward": hero.forward_dir,
+				"radius": 3.5,
+				"arc_dot": 0.0,
+				"damage": 80.0,
+				"posture": 30.0,
+				"break_guard": true,
+				"knockback_mult": 1.0,
+				"weapon_style": hero.weapon_style,
+				"combo_step": 1,
+				"is_mixed_finisher": false,
+				"charge_ratio": 0.8,
+				"attack_dir": "top",
+				"duel_mode": false,
+			})
+		var exec_ok := director.executions_landed > exec_before
+		print("BATTLE_2_3_CHECK baltazar=%s mud_center=%s fords_dry=%s/%s focus_g=%s exec=%s wagons=%d" % [
+			str(baltazar_ok), str(mud_center), str(ford_west_dry), str(ford_east_dry), str(focus_ok), str(exec_ok), director.arrow_wagons.size()
+		])
+		if is_instance_valid(director.active_boss):
+			hero.global_position = director.active_boss.global_position + Vector3(0.0, 0.0, 5.2)
+			for _k23 in range(18):
+				_update_battle_camera(0.08)
+		autotest_step = 55
+	elif autotest_step == 55 and autotest_timer > 6.1:
+		_save_shot("05a_rio_dourado_baltazar.png")
+		campaign.battle_statuses["2.3"] = "promovido"
+		campaign.save_to_disk()
 		_launch_battle("3.1")
 		if is_instance_valid(director.active_boss):
 			_play_boss_intro_cutscene(director.active_boss)
 			cutscene._skip_guard = 0.0
 			cutscene.advance_beat()
 		autotest_step = 6
-	elif autotest_step == 6 and autotest_timer > 6.5:
+	elif autotest_step == 6 and autotest_timer > 6.75:
 		_save_shot("05_entrada_dom_henrique.png")
 		cutscene.skip_all()
 		_autotest_defeat_active_boss()

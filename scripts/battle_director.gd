@@ -30,6 +30,7 @@ const MEDIC_POS_1_2 := Vector3(-8.5, 0.0, 27.0)
 const MEDIC_POS_1_3 := Vector3(-10.0, 0.0, 27.0)
 const MEDIC_POS_2_1 := Vector3(-8.0, 0.0, 27.0)
 const MEDIC_POS_2_2 := Vector3(-10.0, 0.0, 27.0)
+const MEDIC_POS_2_3 := Vector3(-12.0, 0.0, 26.0)
 const MEDIC_POS_3_1 := Vector3(-12.0, 0.0, 28.0)
 const WIND_DRIFT := Vector3(3.4, 0.0, 0.0)
 
@@ -71,6 +72,7 @@ var squad_order_active := false
 var squad_order_pos := Vector3.ZERO
 var squad_order_timer := 0.0
 var squad_order_marker: MeshInstance3D = null
+var squad_focus_target: VauUnit = null
 var initial_squad_count := 4
 
 # Entidades de objetivos taticos (Carrocas/Postos 1.2 & 2.2 + Estandarte da Colina 1.3)
@@ -96,6 +98,7 @@ var b21_line1_broken := false
 var b21_line2_broken := false
 var severino_defeated := false
 var catarina_defeated := false
+var baltazar_defeated := false
 var henrique_defeated := false
 var b31_wave_timer := 26.0
 var boss_intro_played := false
@@ -133,6 +136,7 @@ var parries_landed := 0
 var ripostes_landed := 0
 var heavy_hits_landed := 0
 var flank_hits_landed := 0
+var executions_landed := 0
 var skills_used := 0
 var medic_used_count := 0
 
@@ -169,6 +173,7 @@ func is_battle_active() -> bool:
 		"b13_hill",
 		"b21_gorge",
 		"b22_woods",
+		"b23_river",
 		"b31_crown",
 	]
 
@@ -183,6 +188,8 @@ func get_medic_pos() -> Vector3:
 			return MEDIC_POS_2_1
 		"2.2":
 			return MEDIC_POS_2_2
+		"2.3":
+			return MEDIC_POS_2_3
 		"3.1":
 			return MEDIC_POS_3_1
 		_:
@@ -251,6 +258,7 @@ func clear_entities() -> void:
 	tactical_eye_timer = 0.0
 	squad_order_active = false
 	squad_order_timer = 0.0
+	squad_focus_target = null
 	outposts_destroyed = 0
 	outposts_total = 0
 	boss_intro_played = false
@@ -258,7 +266,7 @@ func clear_entities() -> void:
 
 func start_battle(weapon_style: String, p_difficulty := "padrao", camp_bonuses: Dictionary = {}, p_battle_id := "1.1") -> void:
 	clear_entities()
-	battle_id = p_battle_id if p_battle_id in ["1.1", "1.2", "1.3", "2.1", "2.2", "3.1"] else "1.1"
+	battle_id = p_battle_id if p_battle_id in ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1"] else "1.1"
 	difficulty_mode = p_difficulty
 	campaign_bonuses = camp_bonuses.duplicate(true)
 
@@ -326,6 +334,7 @@ func start_battle(weapon_style: String, p_difficulty := "padrao", camp_bonuses: 
 	b21_line2_broken = false
 	severino_defeated = false
 	catarina_defeated = false
+	baltazar_defeated = false
 	henrique_defeated = false
 	boss_intro_played = false
 	b31_wave_timer = 32.0
@@ -334,6 +343,7 @@ func start_battle(weapon_style: String, p_difficulty := "padrao", camp_bonuses: 
 	ripostes_landed = 0
 	heavy_hits_landed = 0
 	flank_hits_landed = 0
+	executions_landed = 0
 	skills_used = 0
 	medic_used_count = 0
 
@@ -349,6 +359,8 @@ func start_battle(weapon_style: String, p_difficulty := "padrao", camp_bonuses: 
 			_start_battle_2_1(bonus_stamina, bonus_impetus, ally_hp_mult, bento_wounded, sgt_alive_camp, camp_bonuses)
 		"2.2":
 			_start_battle_2_2(bonus_stamina, bonus_impetus, ally_hp_mult, bento_wounded, sgt_alive_camp, camp_bonuses)
+		"2.3":
+			_start_battle_2_3(bonus_stamina, bonus_impetus, ally_hp_mult, bento_wounded, sgt_alive_camp, camp_bonuses)
 		"3.1":
 			_start_battle_3_1(bonus_stamina, bonus_impetus, ally_hp_mult, bento_wounded, sgt_alive_camp, camp_bonuses)
 		_:
@@ -791,6 +803,87 @@ func _start_battle_2_2(bonus_stamina: float, bonus_impetus: float, ally_hp_mult:
 		"FEITO EXTRAORDINARIO -> GRANDE GENERAL: Destrua os 3 Postos (0/3) e derrote Dona Catarina!%s" % prep_line
 	)
 	alert_triggered.emit("CERCO DA ONCA NA MATA! Use [V] Olhar de General para revelar emboscadores ocultos e os 3 Postos na floresta!", Color(0.42, 0.94, 0.56))
+
+
+func _start_battle_2_3(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
+	# BATALHA 2.3: A TRAVESSIA DO RIO DOURADO (Ato II Climax vs Confederacao das Aguas!)
+	var start_pos := Vector3(0.0, 0.0, 21.5)
+	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
+	hero.active_formation = formation_mode
+
+	state = "b23_river"
+	reinforce_timer = 158.0 if difficulty_mode == "veterano" else 148.0
+	arrow_timer = 3.6 if difficulty_mode == "veterano" else 4.4
+
+	# Esquadrao e Companhia na margem sul do Rio Dourado
+	bento = _spawn_unit("bento", true, 0, Vector3(2.8, 0.0, 19.0))
+	bento.unit_name = "Tenente Bento" if rank_order >= 2 else "Bento"
+	bento.in_cabo_squad = true
+	bento.squad_slot = 0
+
+	if is_cabo_player:
+		var vet_cnt := 4 if rank_order >= 3 else 3
+		for i in range(vet_cnt):
+			var sv := _spawn_unit("squad_veteran", true, 1 + i, Vector3(-4.2 + float(i) * 2.8, 0.0, 19.5))
+			sv.in_cabo_squad = true
+			sv.squad_slot = 1 + i
+	else:
+		_spawn_unit("ally_shield", true, 2, Vector3(-3.4, 0.0, 19.0))
+		_spawn_unit("ally_shield", true, 3, Vector3(3.4, 0.0, 19.0))
+		_spawn_unit("recruit", true, 4, Vector3(0.0, 0.0, 22.0))
+
+	if sgt_alive_camp:
+		sergeant = _spawn_unit("sergeant", true, 5, Vector3(-3.2, 0.0, 17.5))
+		sergeant.unit_name = "Sargento Teodoro"
+	_spawn_unit("ally_shield", true, 6, Vector3(-7.0, 0.0, 18.8))
+	_spawn_unit("ally_shield", true, 7, Vector3(7.0, 0.0, 18.8))
+
+	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_apply_pre_battle_plan_positioning(start_pos)
+
+	# 2 Barcacas de Suprimento da Confederacao nas cabecas dos 2 vaus de pedra (Oeste e Leste)
+	_spawn_arrow_wagon("Barcaca Oeste", Vector3(-17.0, 0.0, -14.5))
+	_spawn_arrow_wagon("Barcaca Leste", Vector3(17.0, 0.0, -14.5))
+
+	# Defensores dos 2 vaus (Lanceiros/Escudeiros das Aguas) + Arqueiros atras da correnteza
+	_spawn_unit("shield_enemy", false, 0, Vector3(-17.0, 0.0, -8.5))
+	_spawn_unit("elite_knight", false, 1, Vector3(-14.5, 0.0, -11.5))
+	_spawn_unit("shield_enemy", false, 2, Vector3(17.0, 0.0, -8.5))
+	_spawn_unit("elite_knight", false, 3, Vector3(14.5, 0.0, -11.5))
+	_spawn_unit("scout", false, 4, Vector3(-6.0, 0.0, -11.0))
+	_spawn_unit("scout", false, 5, Vector3(6.0, 0.0, -11.0))
+	_spawn_unit("heavy_brute", false, 6, Vector3(0.0, 0.0, -15.5))
+
+	_spawn_unit("archer", false, 7, Vector3(-21.5, 0.0, -17.5))
+	_spawn_unit("archer", false, 8, Vector3(-8.5, 0.0, -19.5))
+	_spawn_unit("archer", false, 9, Vector3(8.5, 0.0, -19.5))
+	_spawn_unit("archer", false, 10, Vector3(21.5, 0.0, -17.5))
+
+	# Chefe: Almirante Baltazar das Aguas (Jacare de Ouro) no cais norte!
+	var baltazar := _spawn_unit("baltazar_aguas", false, 20, Vector3(0.0, 0.0, -23.5))
+	active_boss = baltazar
+
+	audio.battle_active = true
+	audio.play_sfx("horn", -3.5, 0.94)
+	screen_changed.emit("battle")
+	boss_updated.emit(
+		baltazar.unit_name + " (CALCULISTA)",
+		baltazar.hp,
+		baltazar.max_hp,
+		baltazar.posture,
+		baltazar.max_posture,
+		false,
+		false,
+		true
+	)
+	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
+	var camp_notes: Array = camp_bonuses.get("notes", [])
+	var prep_line := " · %s" % " | ".join(camp_notes) if not camp_notes.is_empty() else ""
+	objective_updated.emit(
+		"BASICO%s: Atravesse o Rio Dourado pelos vaus de pedra e segure a margem (%ds)" % [diff_tag, int(ceil(reinforce_timer))],
+		"FEITO EXTRAORDINARIO -> GRANDE GENERAL: Incendeie as 2 Barcacas (0/2) e derrote Baltazar das Aguas!%s" % prep_line
+	)
+	alert_triggered.emit("TRAVESSIA DO RIO DOURADO! Evite a lama no centro: passe pelos vaus Oeste/Leste, queime as 2 Barcacas e use [G] Foco do Esquadrao!", Color(0.24, 0.90, 0.92))
 
 
 func _start_battle_3_1(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
@@ -1428,6 +1521,50 @@ func _on_boss_event(unit: VauUnit, event_id: String) -> void:
 		_spawn_burst(unit.global_position + Vector3(0.0, 1.6, 0.0), Color(0.24, 0.92, 0.42), 4.2)
 		_spawn_float_text(unit.global_position + Vector3(0.0, 4.0, 0.0), "FALSO DUELO! EMBOSCADA!", Color(0.32, 1.0, 0.48), 1.45)
 		alert_triggered.emit("DONA CATARINA: 'ACHARAM QUE ERA DUELO LIMPO?! CAPITAES DA MATA, FECHEM O BOTE!'", Color(0.32, 0.96, 0.46))
+	elif event_id == "baltazar_tide_guard":
+		# Calculista: Baltazar chama a Guarda do Jacare de Ouro dos dois flancos do cais!
+		var g1 := _spawn_unit("elite_knight", false, 42, unit.global_position + Vector3(-9.0, 0.0, 3.0))
+		var g2 := _spawn_unit("shield_enemy", false, 43, unit.global_position + Vector3(9.0, 0.0, 3.0))
+		g1.unit_name = "Guarda do Jacare"
+		g2.unit_name = "Lanceiro do Cais"
+		audio.play_sfx("duel_horn", -2.5, 1.08)
+		camera_shake_requested.emit(0.62)
+		_spawn_burst(unit.global_position + Vector3(0.0, 1.6, 0.0), Color(0.20, 0.88, 0.90), 4.4)
+		_spawn_float_text(unit.global_position + Vector3(0.0, 4.0, 0.0), "GUARDA DO JACARE!", Color(0.28, 0.94, 0.96), 1.45)
+		alert_triggered.emit("BALTAZAR DAS AGUAS: 'GUARDA DO JACARE DE OURO! FECHEM O CAIS — USE [G] PARA FOCAR O ESQUADRAO!'", Color(0.24, 0.92, 0.94))
+
+
+func toggle_squad_focus_order(lock_tgt: VauUnit = null) -> bool:
+	if not is_battle_active() or awaiting_revive_choice or not hero.alive:
+		return false
+	var chosen: VauUnit = lock_tgt if (is_instance_valid(lock_tgt) and lock_tgt.alive) else null
+	if squad_focus_target != null and is_instance_valid(squad_focus_target) and squad_focus_target.alive:
+		if chosen == null or chosen == squad_focus_target:
+			squad_focus_target = null
+			audio.play_sfx("ui_click", -6.0, 0.90)
+			_spawn_float_text(hero.global_position + Vector3(0.0, 2.7, 0.0), "ESQUADRAO LIVRE", Color(0.76, 0.88, 0.98), 1.05)
+			alert_triggered.emit("ORDEM [G]: Foco liberado — esquadrao volta a formacao livre!", Color(0.74, 0.88, 0.98))
+			return true
+	if chosen == null:
+		var best_d := 28.0
+		for e in enemies:
+			if is_instance_valid(e) and e.alive and not e.hidden_in_woods:
+				var d := hero.global_position.distance_to(e.global_position)
+				if d < best_d:
+					best_d = d
+					chosen = e
+	if chosen == null:
+		alert_triggered.emit("Nenhum alvo proximo para o esquadrao focar! Trave mira [Q] e aperte [G].", Color(0.95, 0.78, 0.36))
+		return false
+	squad_focus_target = chosen
+	squad_order_active = false
+	if squad_order_marker and is_instance_valid(squad_order_marker):
+		squad_order_marker.visible = false
+	audio.play_sfx("horn", -5.5, 1.32)
+	_spawn_burst(chosen.global_position + Vector3(0.0, 1.6, 0.0), Color(0.24, 0.94, 0.88), 2.8)
+	_spawn_float_text(chosen.global_position + Vector3(0.0, 3.1, 0.0), "FOCO DO ESQUADRAO!", Color(0.32, 0.96, 0.90), 1.25)
+	alert_triggered.emit("ORDEM [G]: Esquadrao concentrando ataque em %s! (Aperte [G] de novo para soltar)" % chosen.unit_name.to_upper(), Color(0.32, 0.96, 0.90))
+	return true
 
 
 func _on_hero_horse_trample(origin: Vector3, forward: Vector3, damage: float) -> void:
@@ -1612,6 +1749,8 @@ func step_battle(delta: float, lock_target: VauUnit = null, real_delta := -1.0) 
 		duel_invader_extra = null
 	if not is_instance_valid(duel_interceptor):
 		duel_interceptor = null
+	if not is_instance_valid(squad_focus_target) or not squad_focus_target.alive:
+		squad_focus_target = null
 
 	var clean_a: Array[VauUnit] = []
 	for a in allies:
@@ -1653,6 +1792,8 @@ func step_battle(delta: float, lock_target: VauUnit = null, real_delta := -1.0) 
 				trigger_intro = dist_boss <= 22.0 or b21_line2_broken
 			"b22_woods":
 				trigger_intro = dist_boss <= 22.0 or outposts_destroyed >= 3
+			"b23_river":
+				trigger_intro = dist_boss <= 23.0 or wagons_burned >= 2
 			"b31_crown":
 				trigger_intro = dist_boss <= 25.0 or hero.global_position.z <= -3.0
 		if trigger_intro:
@@ -1696,6 +1837,7 @@ func step_battle(delta: float, lock_target: VauUnit = null, real_delta := -1.0) 
 		"hero_fwd": hero.forward_dir,
 		"order_active": squad_order_active,
 		"order_pos": squad_order_pos,
+		"focus_target": squad_focus_target,
 		"tactical_eye": tactical_eye_active,
 		"flank_damage_mult": float(campaign_bonuses.get("flank_damage_mult", 1.0)),
 	}
@@ -1727,7 +1869,7 @@ func step_battle(delta: float, lock_target: VauUnit = null, real_delta := -1.0) 
 		if arrow_timer <= 0.0:
 			var is_vet := (difficulty_mode == "veterano")
 			var sab_mult := 1.32 if enemy_archers_sabotaged else 1.0
-			if battle_id in ["1.2", "2.2"]:
+			if battle_id in ["1.2", "2.2", "2.3"]:
 				arrow_timer = ((3.0 if is_vet else 3.8) if intact_wagons >= 2 else ((4.2 if is_vet else 5.0) if intact_wagons == 1 else 6.2)) * sab_mult
 			elif battle_id == "1.3":
 				arrow_timer = (3.2 if is_vet else 4.0) * sab_mult
@@ -1879,6 +2021,17 @@ func _step_battle_state_machine(delta: float, archers_alive: int) -> void:
 			if reinforce_timer <= 0.0 and not catarina_defeated:
 				_finish_battle("basic_victory")
 
+		"b23_river":
+			reinforce_timer -= delta
+			objective_updated.emit(
+				"BASICO: Atravesse o Rio Dourado e segure a margem (%ds) · Barcacas: %d/2" % [maxi(0, int(ceil(reinforce_timer))), wagons_burned],
+				"FEITO -> GRANDE GENERAL: Incendeie as 2 Barcacas (%d/2) e derrote Baltazar das Aguas!" % wagons_burned
+			)
+			var cur_b23: VauUnit = active_boss if is_instance_valid(active_boss) else null
+			_emit_boss_bar(cur_b23, (cur_b23.unit_name + " (CALCULISTA)") if cur_b23 != null else "", duel_active)
+			if reinforce_timer <= 0.0 and not baltazar_defeated:
+				_finish_battle("basic_victory")
+
 		"b31_crown":
 			b31_wave_timer -= delta
 			var cur_b31: VauUnit = active_boss if is_instance_valid(active_boss) else null
@@ -1991,7 +2144,7 @@ func _damage_wagon(w: Dictionary, dmg: float, show_fx := true) -> void:
 		_spawn_burst(Vector3(w["pos"]) + Vector3(0.0, 1.8, 0.0), Color(1.0, 0.45, 0.12), 4.8)
 		_spawn_float_text(Vector3(w["pos"]) + Vector3(0.0, 3.8, 0.0), "%s INCENDIADO! (%d/%d)" % [str(w["name"]).to_upper(), wagons_burned, total_w], Color(1.0, 0.78, 0.22), 1.45)
 		if wagons_burned >= total_w:
-			var next_boss_name := "Dona Catarina da Mata" if battle_id == "2.2" else "Capitao Valerio"
+			var next_boss_name := "Dona Catarina da Mata" if battle_id == "2.2" else ("Baltazar das Aguas" if battle_id == "2.3" else "Capitao Valerio")
 			alert_triggered.emit("TODOS OS %d ALVOS INCENDIADOS! Agora derrube %s!" % [total_w, next_boss_name], Color(0.98, 0.86, 0.34))
 		else:
 			alert_triggered.emit("%s destruido (%d/%d)! Avance contra os postos restantes!" % [str(w["name"]), wagons_burned, total_w], Color(1.0, 0.74, 0.24))
@@ -2040,10 +2193,27 @@ func _on_hero_attack(info: Dictionary) -> void:
 
 				var atk_dir_h: String = str(info.get("attack_dir", ""))
 				var duel_on_h: bool = bool(info.get("duel_mode", false))
+				var was_alive := e.alive
+				var was_gb_vuln := e.gb_vulnerable_timer > 0.0
 				var res := e.take_damage(dmg, origin, break_guard, kb_mult, hero, atk_dir_h, duel_on_h)
 				var real_dmg := int(round(float(res["dmg"])))
 				if not bool(res.get("dir_blocked", false)):
 					e.add_posture(posture_dmg * (1.25 if tip_hit else 1.0))
+
+				# EXECUCAO ESTILO FOR HONOR: finalizar inimigo com Ataque Forte [E], Contra-Ataque ou pos-Quebra de Guarda!
+				if was_alive and not e.alive and (kind == "heavy" or kind == "riposte" or was_gb_vuln):
+					executions_landed += 1
+					var is_big_exec := e.is_boss_role() or e.role in ["elite_knight", "heavy_brute", "shield_enemy"]
+					var heal_exec := 32.0 if is_big_exec else 18.0
+					hero.hp = minf(hero.max_hp, hero.hp + heal_exec)
+					hero.add_impetus(24.0)
+					morale = clampf(morale + 10.0, 0.0, 100.0)
+					audio.play_sfx("riposte", -1.5, 0.90)
+					hit_stop_requested.emit(0.115)
+					camera_shake_requested.emit(0.68)
+					_spawn_burst(e.global_position + Vector3(0.0, 1.4, 0.0), Color(1.0, 0.90, 0.28), 3.8)
+					_spawn_float_text(e.global_position + Vector3(0.0, 3.2, 0.0), "EXECUCAO! +%d HP" % int(heal_exec), Color(1.0, 0.94, 0.36), 1.40)
+					alert_triggered.emit("EXECUCAO EM %s! (+%d Vida · +24 Impeto · +10 Moral)" % [e.unit_name.to_upper(), int(heal_exec)], Color(1.0, 0.90, 0.34))
 
 				if kind == "riposte":
 					ripostes_landed += 1
@@ -2392,6 +2562,8 @@ func _on_unit_died(unit: VauUnit) -> void:
 				alert_triggered.emit("%s CAIU FERIDO EM COMBATE!" % unit.unit_name.to_upper(), Color(1.0, 0.45, 0.30))
 	else:
 		kills += 1
+		if unit == squad_focus_target:
+			squad_focus_target = null
 		morale = clampf(morale + 5.5, 0.0, 100.0)
 		if hero.weapon_style == "greatsword":
 			for e in enemies:
@@ -2448,6 +2620,16 @@ func _on_unit_died(unit: VauUnit) -> void:
 			camera_shake_requested.emit(0.95)
 			_spawn_burst(unit.global_position + Vector3(0.0, 1.8, 0.0), Color(0.32, 0.96, 0.52), 6.0)
 			if outposts_destroyed >= 3:
+				_finish_battle("promoted" if rank_order < 4 else "cabo_distinction")
+			else:
+				_finish_battle("basic_victory")
+		elif unit.role == "baltazar_aguas":
+			baltazar_defeated = true
+			_end_duel_circle(false)
+			morale = 100.0
+			camera_shake_requested.emit(0.98)
+			_spawn_burst(unit.global_position + Vector3(0.0, 1.8, 0.0), Color(0.24, 0.92, 0.94), 6.2)
+			if wagons_burned >= 2:
 				_finish_battle("promoted" if rank_order < 4 else "cabo_distinction")
 			else:
 				_finish_battle("basic_victory")
@@ -2768,6 +2950,7 @@ func _finish_battle(result_type: String) -> void:
 		"ripostes": ripostes_landed,
 		"heavy_hits": heavy_hits_landed,
 		"flank_hits": flank_hits_landed,
+		"executions": executions_landed,
 		"skills": skills_used,
 		"medic_used": medic_used_count,
 		"rallied": rallied_squad,
@@ -2859,6 +3042,7 @@ func _emit_stats(lock_target: Variant = null) -> void:
 		"tactical_eye_charges": tactical_eye_charges,
 		"tactical_eye_max": tactical_eye_max,
 		"squad_order_active": squad_order_active,
+		"squad_focus_name": squad_focus_target.unit_name if (is_instance_valid(squad_focus_target) and squad_focus_target.alive) else "",
 		"cabo_squad_alive": get_cabo_squad_alive_count(),
 		"wagons_burned": wagons_burned,
 		"wagons_total": outposts_total,

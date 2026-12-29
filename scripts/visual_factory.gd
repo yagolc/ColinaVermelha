@@ -27,6 +27,7 @@ const _KNIGHT_ROLES: Array[String] = [
 	"shield_enemy",
 	"captain_duarte",
 	"marechal_severino",
+	"baltazar_aguas",
 	"dom_henrique",
 	"elite_knight",
 ]
@@ -60,6 +61,7 @@ const _BANNER_ROLES: Array[String] = [
 	"captain_duarte",
 	"marechal_severino",
 	"dona_catarina",
+	"baltazar_aguas",
 	"dom_henrique",
 	"general_lourenco",
 ]
@@ -79,6 +81,7 @@ const _CAPE_ROLES: Array[String] = [
 	"captain_duarte",
 	"marechal_severino",
 	"dona_catarina",
+	"baltazar_aguas",
 	"dom_henrique",
 	"general_lourenco",
 ]
@@ -98,6 +101,7 @@ const _HELMET_ROLES: Array[String] = [
 	"captain_strategist",
 	"captain_duarte",
 	"marechal_severino",
+	"baltazar_aguas",
 	"dom_henrique",
 	"general_lourenco",
 ]
@@ -108,6 +112,7 @@ const _BOSS_ROLES: Array[String] = [
 	"captain_duarte",
 	"marechal_severino",
 	"dona_catarina",
+	"baltazar_aguas",
 	"dom_henrique",
 	"general_lourenco",
 ]
@@ -166,7 +171,7 @@ static func _resolve_scale(role: String) -> float:
 			return 1.16
 		"captain_strategist", "captain_duarte", "dona_catarina":
 			return 1.28
-		"alferes", "marechal_severino", "general_lourenco":
+		"alferes", "marechal_severino", "baltazar_aguas", "general_lourenco":
 			return 1.36
 		"dom_henrique":
 			return 1.42
@@ -186,6 +191,8 @@ static func _resolve_faction_colors(role: String, is_ally: bool, faction_id: Str
 				effective_faction = "serra_negra"
 			"dona_catarina":
 				effective_faction = "mata_fechada"
+			"baltazar_aguas":
+				effective_faction = "confederacao_aguas"
 			"dom_henrique":
 				effective_faction = "costa_alta"
 			"alferes", "captain_strategist", "captain_duarte", "general_lourenco":
@@ -199,6 +206,8 @@ static func _resolve_faction_colors(role: String, is_ally: bool, faction_id: Str
 			armor = Color(0.24, 0.26, 0.28)
 		elif effective_faction == "mata_fechada":
 			armor = Color(0.14, 0.18, 0.14)
+		elif effective_faction == "confederacao_aguas":
+			armor = Color(0.14, 0.28, 0.30)
 		elif effective_faction == "costa_alta":
 			armor = Color(0.28, 0.22, 0.34)
 	elif is_ally:
@@ -230,7 +239,7 @@ static func _resolve_effective_weapon(role: String, weapon_style: String) -> Str
 	match role:
 		"archer":
 			return "bow"
-		"alferes", "general_lourenco":
+		"alferes", "baltazar_aguas", "general_lourenco":
 			return "halberd"
 		"marechal_severino", "heavy_brute":
 			return "greatsword"
@@ -391,7 +400,7 @@ static func _build_back_banner(role: String, primary: Color, accent: Color, fkey
 			flag_size = Vector3(0.08, 1.24, 0.86)
 			use_gold_pole = true
 			use_gold_flag = true
-		"alferes", "marechal_severino", "general_lourenco":
+		"alferes", "marechal_severino", "baltazar_aguas", "general_lourenco":
 			pole_h = 3.05
 			flag_size = Vector3(0.08, 1.32, 0.92)
 		"dom_henrique":

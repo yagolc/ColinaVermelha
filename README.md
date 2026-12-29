@@ -3,9 +3,9 @@
 Jogo 3D de ação tática em tempo real em um Brasil medieval, desenvolvido em **Godot Engine 4.7** (Forward Plus / Vulkan).
 
 ## Destaques
-- **Campanha tática em 3 Atos** com progressão de patente, acampamento, armas e duelos contra oficiais e generais.
-- **Sistema de combate híbrido:** combate livre em 3ª pessoa contra tropas comuns + **Modo Duelo estilo For Honor** (guarda em 3 direções com mouse, bloqueio e Parry direcional, Finta e Quebra de Guarda) ao travar mira (`[Q]`) ou entrar em Círculo de Duelo.
-- **Câmera próxima sobre o ombro** com painel lateral compacto do esquadrão e **Olhar de General (`[V]`)** para visão tática aérea.
+- **Campanha tática em 3 Atos e 7 batalhas artesanais (todas as 6 Capitanias do Brasil Medieval):** incluindo a **Travessia do Rio Dourado (2.3)** contra a Confederação das Águas (**Almirante Baltazar das Águas**).
+- **Sistema de combate híbrido:** combate livre em 3ª pessoa contra tropas comuns + **Modo Duelo estilo For Honor** (guarda em 3 direções com mouse, bloqueio e Parry direcional, Finta, Quebra de Guarda e **Execução** ao finalizar com Ataque Forte/Parry/Quebra).
+- **Câmera próxima sobre o ombro** com painel lateral compacto do esquadrão, **Foco de Esquadrão (`[G]`)** estilo *Smash + Grab* e **Olhar de General (`[V]`)** para visão tática aérea.
 - **Comando de tropas e montaria:** ordens de formação (`[Z]`, `[X]`, `[C]`, `[R]`) e combate montado (`[H]`).
 
 ## Como rodar
@@ -16,8 +16,8 @@ Jogo 3D de ação tática em tempo real em um Brasil medieval, desenvolvido em *
 ## Controles principais
 - **Movimento:** `W A S D` | **Esquiva:** `Espaço` / `Shift`
 - **Combate livre:** Botão Esquerdo (leve), `E` (forte), Botão Direito (defesa/parry)
-- **Modo Duelo (`Q`):** mova o mouse para alinhar a guarda (Esquerda / Cima / Direita), `E` ou Botão Direito no clarão para **Parry**, `F` ou Botão do Meio para **Quebra / Contra-Quebra de Guarda**, Botão Direito durante ataque forte para **Finta**
-- **Tropa e montaria:** `Z / X / C / R` (formações), `V` (Olhar de General), `H` (montar/desmontar)
+- **Modo Duelo (`Q`):** mova o mouse para alinhar a guarda (Esquerda / Cima / Direita), `E` ou Botão Direito no clarão para **Parry**, `F` ou Botão do Meio para **Quebra / Contra-Quebra de Guarda**, Botão Direito durante ataque forte para **Finta**; finalizar com Ataque Forte (`E`), Contra-Ataque ou pós-Quebra executa **Execução** (+Vida, +Ímpeto, +Moral)
+- **Tropa e montaria:** `Z / X / C / R` (formações e reagrupamento), `G` (Foco do Esquadrão no alvo travado), `V` (Olhar de General), `H` (montar/desmontar)
 
 ## Estrutura do projeto
 - `scenes/` — Cena principal (`main.tscn`)

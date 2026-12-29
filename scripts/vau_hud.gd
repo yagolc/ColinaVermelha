@@ -1389,8 +1389,8 @@ func _build_battle_hud() -> void:
 	# --- PAINEL LATERAL ESQUERDO DO ESQUADRAO (ESTILO SMASH + GRAB) ---
 	squad_side_panel = SquadSidePanel.new()
 	squad_side_panel.position = Vector2(14, 116)
-	squad_side_panel.custom_minimum_size = Vector2(154, 272)
-	squad_side_panel.size = Vector2(154, 272)
+	squad_side_panel.custom_minimum_size = Vector2(154, 296)
+	squad_side_panel.size = Vector2(154, 296)
 	squad_side_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_battle.add_child(squad_side_panel)
 
@@ -2059,7 +2059,7 @@ func _refresh_key_hints() -> void:
 		lbl_key_hints.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 	else:
 		var horse_txt := " · [H] Cavalo" if _has_horse_hint else ""
-		lbl_key_hints.text = "[Q] Duelo · [E] Forte/Parry · [Dir] Bloq/Finta · [F] Quebra · [Espaco] Esquiva%s" % horse_txt
+		lbl_key_hints.text = "[Q] Duelo · [E] Forte/Parry · [Dir] Bloq/Finta · [F] Quebra · [G] Foco · [Espaco] Esquiva%s" % horse_txt
 		lbl_key_hints.add_theme_color_override("font_color", COL_TEXT_DIM)
 
 
@@ -2134,19 +2134,21 @@ func update_stats(d: Dictionary) -> void:
 		weather_short = "CHUVA"
 	elif bid_now == "2.1":
 		weather_short = "NEBLINA"
+	elif bid_now == "2.3":
+		weather_short = "BRISA DO RIO"
 	elif bid_now == "3.1":
 		weather_short = "TEMPESTADE"
 	elif bid_now == "1.3":
 		weather_short = "CUME VENTOSO"
 
 	if bool(d["in_mud"]):
-		lbl_terrain_pill.text = "NA LAMA (-38%%) · %s" % weather_short
+		lbl_terrain_pill.text = ("VARZEA/LAMA (-42%%) · %s" if bid_now == "2.3" else "NA LAMA (-38%%) · %s") % weather_short
 		lbl_terrain_pill.add_theme_color_override("font_color", Color(1.0, 0.52, 0.24))
 	elif bool(d.get("in_woods", false)):
 		lbl_terrain_pill.text = "MATA FECHADA (-12%%) · %s" % weather_short
 		lbl_terrain_pill.add_theme_color_override("font_color", Color(0.56, 0.90, 0.54))
 	else:
-		var ground_short := "TRILHA MOLHADA" if bid_now in ["1.2", "2.2"] else ("DESFILADEIRO" if bid_now == "2.1" else ("LADEIRA" if bid_now == "1.3" else ("PLANICIE" if bid_now == "3.1" else "SOLO FIRME")))
+		var ground_short := "TRILHA MOLHADA" if bid_now in ["1.2", "2.2"] else ("DESFILADEIRO" if bid_now == "2.1" else ("VAU DE PEDRA" if bid_now == "2.3" else ("LADEIRA" if bid_now == "1.3" else ("PLANICIE" if bid_now == "3.1" else "SOLO FIRME"))))
 		lbl_terrain_pill.text = "%s · %s" % [ground_short, weather_short]
 		lbl_terrain_pill.add_theme_color_override("font_color", Color(0.84, 0.82, 0.72))
 
@@ -2399,10 +2401,10 @@ func show_end_summary(result_type: String, s: Dictionary) -> void:
 	var sgt_txt := "Salvo em combate" if bool(s.get("sergeant_alive", false)) else "Caiu em combate"
 	var diff_lbl := "VETERANO (+25% Fama)" if str(s.get("difficulty", "padrao")) == "veterano" else "PADRAO"
 
-	var wagons_tot := int(s.get("wagons_total", 2 if bid == "1.2" else (3 if bid == "2.2" else 0)))
+	var wagons_tot := int(s.get("wagons_total", 2 if bid in ["1.2", "2.3"] else (3 if bid == "2.2" else 0)))
 	var extra_obj_line := ""
 	if wagons_tot > 0:
-		var obj_noun := "Postos destruidos" if bid == "2.2" else "Carrocas incendiadas"
+		var obj_noun := "Postos destruidos" if bid == "2.2" else ("Barcacas incendiadas" if bid == "2.3" else "Carrocas incendiadas")
 		extra_obj_line = "%s: %d / %d" % [obj_noun, int(s.get("wagons_burned", 0)), wagons_tot]
 	elif bid == "1.3":
 		extra_obj_line = "Estandarte do Topo: %s" % ("CONQUISTADO" if bool(s.get("hill_flag_captured", false)) else "Em disputa")
@@ -2414,11 +2416,12 @@ func show_end_summary(result_type: String, s: Dictionary) -> void:
 	var sq_line := "Ala sob comando viva: %d" % int(s.get("cabo_squad_alive", 0)) if as_cabo else "Sobreviventes: %d · Reagrupou [R]: %s" % [int(s.get("survivors", 0)), "Sim" if bool(s.get("rallied", false)) else "Nao"]
 	var cp_line := "\nPONTOS DE COMANDO LIVRES: %d (gaste na aba COMANDO!)" % cp_avail if cp_avail > 0 else ""
 
-	lbl_end_col_left.text = "ARMA & MAESTRIA\n%s\nMaestria Nv.%d (%d XP)\n\nCOMBATE TECNICO\nInimigos derrotados: %d\nParries: %d · Contra-ataques: %d\nGolpes Fortes: %d · Flancos: %d · Skills: %d" % [
+	lbl_end_col_left.text = "ARMA & MAESTRIA\n%s\nMaestria Nv.%d (%d XP)\n\nCOMBATE TECNICO\nInimigos derrotados: %d · Execucoes: %d\nParries: %d · Contra-ataques: %d\nGolpes Fortes: %d · Flancos: %d · Skills: %d" % [
 		str(s.get("weapon_name", "Espada e Escudo")),
 		int(s.get("weapon_mastery_lvl", 1)),
 		int(s.get("weapon_mastery_xp", 0)),
 		int(s.get("kills", 0)),
+		int(s.get("executions", 0)),
 		int(s.get("parries", 0)),
 		int(s.get("ripostes", 0)),
 		int(s.get("heavy_hits", 0)),
@@ -2584,6 +2587,12 @@ class CompassMinimap extends Control:
 				for cpos in [Vector2(size.x * 0.24, size.y * 0.42), Vector2(size.x * 0.76, size.y * 0.38), Vector2(size.x * 0.50, size.y * 0.22)]:
 					draw_circle(cpos, 13.0, Color(0.11, 0.20, 0.12, 0.80))
 					draw_arc(cpos, 13.0, 0.0, TAU, 18, Color(0.32, 0.66, 0.38, 0.78), 1.4, true)
+			"2.3":
+				# Mapa 2.3: Rio Dourado largo turquesa + 2 vaus de pedra clara (Oeste e Leste)
+				draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.12, 0.10, 0.94))
+				draw_rect(Rect2(Vector2(3.0, size.y * 0.40), Vector2(size.x - 6.0, size.y * 0.20)), Color(0.12, 0.48, 0.54, 0.86))
+				draw_rect(Rect2(Vector2(size.x * 0.28, size.y * 0.38), Vector2(size.x * 0.11, size.y * 0.24)), Color(0.74, 0.68, 0.52, 0.92))
+				draw_rect(Rect2(Vector2(size.x * 0.61, size.y * 0.38), Vector2(size.x * 0.11, size.y * 0.24)), Color(0.74, 0.68, 0.52, 0.92))
 			"3.1":
 				# Mapa 3.1: Planicie costeira + muralha de pedra norte e torres roxo-imperiais
 				draw_rect(Rect2(Vector2.ZERO, size), Color(0.12, 0.13, 0.12, 0.94))
@@ -2813,11 +2822,13 @@ class SquadSidePanel extends Control:
 	var formation_mode := "none"
 	var rank_order := 0
 	var panicked_total := 0
+	var focus_name := ""
 
 	func update_squad(d: Dictionary) -> void:
 		formation_mode = str(d.get("formation_mode", "none"))
 		rank_order = int(d.get("rank_order", 1 if bool(d.get("is_cabo", false)) else 0))
 		panicked_total = int(d.get("panicked_count", 0))
+		focus_name = str(d.get("squad_focus_name", ""))
 		squad_entries.clear()
 		extra_count = 0
 
@@ -2981,6 +2992,17 @@ class SquadSidePanel extends Control:
 		if f:
 			draw_rect(Rect2(Vector2(35.0, y + 7.0), Vector2(96.0, 18.0)), Color(0.05, 0.07, 0.10, 0.78))
 			draw_string(f, Vector2(40.0, y + 19.0), f_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, f_col)
+
+			# Badge tatico compacto de Foco [G] (Smash & Grab)
+			var fy := y + 32.0
+			var focus_on := not focus_name.is_empty()
+			var foc_col := Color(0.26, 0.96, 0.90, 0.98) if focus_on else Color(0.66, 0.74, 0.82, 0.76)
+			var foc_bg := Color(0.06, 0.22, 0.24, 0.88) if focus_on else Color(0.05, 0.06, 0.08, 0.68)
+			var short_foc := focus_name.substr(0, 12) if focus_name.length() > 12 else focus_name
+			var foc_txt := ("[G] FOCO: " + short_foc) if focus_on else "[G] FOCAR ALVO"
+			draw_rect(Rect2(Vector2(0.0, fy), Vector2(138.0, 17.0)), foc_bg)
+			draw_rect(Rect2(Vector2(0.0, fy), Vector2(138.0, 17.0)), Color(foc_col.r, foc_col.g, foc_col.b, 0.55), false, 1.0)
+			draw_string(f, Vector2(6.0, fy + 12.0), foc_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, foc_col)
 
 	func _draw_hex(center: Vector2, rad: float, fill_col: Color, border_col: Color, bw: float) -> void:
 		var pts := PackedVector2Array()
