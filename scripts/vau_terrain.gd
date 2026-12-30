@@ -10,11 +10,13 @@ extends Node3D
 ## - "2.3": A Travessia do Rio Dourado (rio largo turquesa, 2 vaus de pedra, varzeas de lama, docas norte)
 ## - "3.1": A Batalha da Coroa de Ferro (planicie costeira e grande Cidadela Imperial de Pedra)
 
-const MAP_HALF_SIZE := 58.0
-const GRID_RES := 68
+const WORLD_SCALE := 1.55
+const MAP_HALF_SIZE := 90.0
+const GRID_RES := 84
 const VALID_MAPS: Array[String] = ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1"]
 
 static var active_map := "1.1"
+var _decor_scale := 1.0
 
 var terrain_mesh_instance: MeshInstance3D
 var terrain_meshes: Dictionary = {}
@@ -49,25 +51,30 @@ var env_anim_time := 0.0
 
 
 static func get_river_center_z(x: float) -> float:
-	return sin(x * 0.065) * 4.5 - 2.0
+	var lx := x / WORLD_SCALE
+	return (sin(lx * 0.065) * 4.5 - 2.0) * WORLD_SCALE
 
 
 static func get_river_2_3_center_z(x: float) -> float:
-	return sin(x * 0.055) * 3.8 - 1.5
+	var lx := x / WORLD_SCALE
+	return (sin(lx * 0.055) * 3.8 - 1.5) * WORLD_SCALE
 
 
 static func get_trail_center_x(z: float) -> float:
-	return sin(z * 0.085) * 6.5
+	var lz := z / WORLD_SCALE
+	return (sin(lz * 0.085) * 6.5) * WORLD_SCALE
 
 
-static func _get_map_2_2_trail_dist(x: float, z: float) -> float:
-	var t_west := -20.0 + sin(z * 0.075) * 2.4
-	var t_mid := sin(z * 0.065) * 2.8
-	var t_east := 20.0 + cos(z * 0.075) * 2.4
-	return minf(absf(x - t_west), minf(absf(x - t_mid), absf(x - t_east)))
+static func _get_map_2_2_trail_dist(lx: float, lz: float) -> float:
+	var t_west := -20.0 + sin(lz * 0.075) * 2.4
+	var t_mid := sin(lz * 0.065) * 2.8
+	var t_east := 20.0 + cos(lz * 0.075) * 2.4
+	return minf(absf(lx - t_west), minf(absf(lx - t_mid), absf(lx - t_east)))
 
 
-static func is_in_woods(x: float, z: float) -> bool:
+static func is_in_woods(wx: float, wz: float) -> bool:
+	var x := wx / WORLD_SCALE
+	var z := wz / WORLD_SCALE
 	if active_map == "1.2":
 		# Clareiras das Carrocas (Oeste -24,-4 e Leste +24,-14) e clareira do Capitao (0,-28) abrem a copa
 		if Vector2(x + 24.0, z + 4.0).length() < 6.5:
@@ -76,7 +83,7 @@ static func is_in_woods(x: float, z: float) -> bool:
 			return false
 		if Vector2(x, z + 28.0).length() < 9.5:
 			return false
-		var tx := get_trail_center_x(z)
+		var tx := sin(z * 0.085) * 6.5
 		return absf(x - tx) > 9.5
 	if active_map == "2.2":
 		# 3 acampamentos de emboscada clareados + area de reuniao aliada ao sul
@@ -92,11 +99,13 @@ static func is_in_woods(x: float, z: float) -> bool:
 	return false
 
 
-static func is_in_mud(x: float, z: float) -> bool:
+static func is_in_mud(wx: float, wz: float) -> bool:
+	var x := wx / WORLD_SCALE
+	var z := wz / WORLD_SCALE
 	if active_map == "1.2":
-		var p1 := Vector2(x - get_trail_center_x(10.0), z - 10.0).length() < 5.6
-		var p2 := Vector2(x - get_trail_center_x(-5.0), z + 5.0).length() < 6.2
-		var p3 := Vector2(x - get_trail_center_x(-18.0), z + 18.0).length() < 5.2
+		var p1 := Vector2(x - sin(10.0 * 0.085) * 6.5, z - 10.0).length() < 5.6
+		var p2 := Vector2(x - sin(-5.0 * 0.085) * 6.5, z + 5.0).length() < 6.2
+		var p3 := Vector2(x - sin(-18.0 * 0.085) * 6.5, z + 18.0).length() < 5.2
 		return p1 or p2 or p3
 	if active_map == "2.2":
 		var b1 := Vector2(x + 10.0, z - 10.0).length() < 5.4
@@ -104,8 +113,8 @@ static func is_in_mud(x: float, z: float) -> bool:
 		var b3 := Vector2(x - 1.0, z + 10.0).length() < 5.5
 		return b1 or b2 or b3
 	if active_map == "2.3":
-		# Rio Dourado: varzea larga de lama e agua funda fora dos 2 vaus de pedra (x ~ -17 e x ~ +17)
-		var rz23 := get_river_2_3_center_z(x)
+		# Rio Dourado: varzea larga de lama e agua funda fora dos 2 vaus de pedra (lx ~ -17 e lx ~ +17)
+		var rz23 := sin(x * 0.055) * 3.8 - 1.5
 		var d_riv := absf(z - rz23)
 		if d_riv > 9.4:
 			return false
@@ -119,11 +128,11 @@ static func is_in_mud(x: float, z: float) -> bool:
 		return x > 28.0 and x < 41.0 and z > -24.0 and z < 34.0
 	if active_map != "1.1":
 		return false
-	var rz := get_river_center_z(x)
+	var rz := sin(x * 0.065) * 4.5 - 2.0
 	var dist_river := absf(z - rz)
 	if dist_river > 7.2:
 		return false
-	# Dois vaus de pedra firme: Vau Central (x ~ 0) e Vau Oeste (x ~ -22)
+	# Dois vaus de pedra firme: Vau Central (lx ~ 0) e Vau Oeste (lx ~ -22)
 	if absf(x) < 6.8:
 		return false
 	if absf(x + 22.0) < 5.2:
@@ -153,11 +162,13 @@ static func get_speed_multiplier(x: float, z: float) -> float:
 	return 1.0
 
 
-static func get_height(x: float, z: float) -> float:
+static func get_height(wx: float, wz: float) -> float:
+	var x := wx / WORLD_SCALE
+	var z := wz / WORLD_SCALE
 	match active_map:
 		"1.2":
 			var h2 := 0.28 * sin(x * 0.09) * cos(z * 0.08)
-			var tx := get_trail_center_x(z)
+			var tx := sin(z * 0.085) * 6.5
 			var d_trail := absf(x - tx)
 			var trail_dip := -0.75 * exp(-pow(d_trail / 8.2, 2.0) * 1.4)
 			var bank_rise := clampf((d_trail - 10.5) * 0.16, 0.0, 3.2)
@@ -202,7 +213,7 @@ static func get_height(x: float, z: float) -> float:
 			var trail_rut := -0.42 * exp(-pow(d_tr / 4.2, 2.0))
 			var rim := clampf((Vector2(x, z).length() - 36.0) * 0.18, 0.0, 3.8)
 			var bog_dip := 0.0
-			if is_in_mud(x, z):
+			if is_in_mud(wx, wz):
 				bog_dip = -0.38
 			var c1 := exp(-pow(Vector2(x + 22.0, z + 6.0).length() / 7.5, 2.0))
 			var c2 := exp(-pow(Vector2(x - 22.0, z + 8.0).length() / 7.5, 2.0))
@@ -213,7 +224,7 @@ static func get_height(x: float, z: float) -> float:
 		"2.3":
 			# A Travessia do Rio Dourado (Confederacao das Aguas): rio largo turquesa + 2 vaus de pedra firme + cais norte
 			var h23 := 0.20 * sin(x * 0.07) * cos(z * 0.065)
-			var rz23 := get_river_2_3_center_z(x)
+			var rz23 := sin(x * 0.055) * 3.8 - 1.5
 			var dr23 := absf(z - rz23)
 			var riv_dip := -1.45 * exp(-pow(dr23 / 8.8, 2.0) * 1.35)
 			var ford_w := 0.82 * exp(-(pow((x + 17.0) / 5.6, 2.0) + pow(dr23 / 9.2, 2.0)) * 1.25)
@@ -234,9 +245,9 @@ static func get_height(x: float, z: float) -> float:
 			return roll * (1.0 - center_flat * 0.6) + 0.18 + citadel_terrace + stream_dip + west_headland + east_headland
 
 		_:
-			# "1.1": O Choque do Vau Seco (formulas preservadas integralmente)
+			# "1.1": O Choque do Vau Seco
 			var h := 0.22 * sin(x * 0.08) * cos(z * 0.07)
-			var rz := get_river_center_z(x)
+			var rz := sin(x * 0.065) * 4.5 - 2.0
 			var dist_river := absf(z - rz)
 			var river_dip := -1.35 * exp(-pow(dist_river / 7.5, 2.0) * 1.45)
 
@@ -435,10 +446,12 @@ func _ensure_map_built(map_id: String) -> void:
 
 	var prev_map := active_map
 	active_map = map_id
+	_decor_scale = WORLD_SCALE
 	match map_id:
 		"1.1":
 			decor_1_1 = container
 			_build_map_1_1_decor(container)
+			_decor_scale = 1.0
 			_build_menu_war_camp(container)
 		"1.2":
 			decor_1_2 = container
@@ -458,6 +471,7 @@ func _ensure_map_built(map_id: String) -> void:
 		"3.1":
 			decor_3_1 = container
 			_build_map_3_1_decor(container)
+	_decor_scale = 1.0
 	active_map = prev_map
 
 	if is_greybox:
@@ -576,7 +590,8 @@ func _add_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 		st.add_vertex(p)
 
 
-func _sample_vertex_color(p: Vector3) -> Color:
+func _sample_vertex_color(wp: Vector3) -> Color:
+	var p := Vector3(wp.x / WORLD_SCALE, wp.y, wp.z / WORLD_SCALE)
 	match active_map:
 		"1.2":
 			var barro_trilha := Color(0.36, 0.24, 0.16)
@@ -584,13 +599,13 @@ func _sample_vertex_color(p: Vector3) -> Color:
 			var mata_musgo := Color(0.16, 0.28, 0.14)
 			var mata_escura := Color(0.11, 0.20, 0.10)
 			var clareira := Color(0.30, 0.27, 0.17)
-			var tx := get_trail_center_x(p.z)
+			var tx := sin(p.z * 0.085) * 6.5
 			var d_t := absf(p.x - tx)
 			var t_road := clampf(1.0 - d_t / 10.5, 0.0, 1.0)
 			var n2 := 0.5 + 0.5 * sin(p.x * 0.22 + cos(p.z * 0.19) * 1.4)
 			var col2 := mata_escura.lerp(mata_musgo, n2)
 			col2 = col2.lerp(barro_trilha, t_road * 0.92)
-			if is_in_mud(p.x, p.z):
+			if is_in_mud(wp.x, wp.z):
 				col2 = col2.lerp(lama_funda, 0.85)
 			elif Vector2(p.x + 24.0, p.z + 4.0).length() < 6.8 or Vector2(p.x - 24.0, p.z + 14.0).length() < 6.8 or Vector2(p.x, p.z + 28.0).length() < 9.5:
 				col2 = col2.lerp(clareira, 0.65)
@@ -640,7 +655,7 @@ func _sample_vertex_color(p: Vector3) -> Color:
 			var col5 := jungle_dark.lerp(jungle_moss, n5)
 			var d_tr := _get_map_2_2_trail_dist(p.x, p.z)
 			col5 = col5.lerp(trail_mud, clampf(1.0 - d_tr / 5.8, 0.0, 0.88))
-			if is_in_mud(p.x, p.z):
+			if is_in_mud(wp.x, wp.z):
 				col5 = col5.lerp(deep_bog, 0.86)
 			elif Vector2(p.x + 22.0, p.z + 6.0).length() < 7.5 or Vector2(p.x - 22.0, p.z + 8.0).length() < 7.5 or Vector2(p.x, p.z + 25.0).length() < 8.5:
 				col5 = col5.lerp(camp_dirt, 0.70)
@@ -655,7 +670,7 @@ func _sample_vertex_color(p: Vector3) -> Color:
 			var dock_stone := Color(0.46, 0.45, 0.42)
 			var n23 := 0.5 + 0.5 * sin(p.x * 0.16 + cos(p.z * 0.14) * 1.4)
 			var col23 := bank_grass.lerp(sand_gold, n23 * 0.42)
-			var rz23 := get_river_2_3_center_z(p.x)
+			var rz23 := sin(p.x * 0.055) * 3.8 - 1.5
 			var dr23 := absf(p.z - rz23)
 			if dr23 < 11.5:
 				col23 = col23.lerp(sand_gold, clampf(1.0 - dr23 / 11.5, 0.0, 0.62))
@@ -702,11 +717,11 @@ func _sample_vertex_color(p: Vector3) -> Color:
 			var col := terra_roxa.lerp(barro_vermelho, north_t)
 			col = col.lerp(capim_seco, n * (0.45 - north_t * 0.22))
 
-			var rz := get_river_center_z(p.x)
+			var rz := sin(p.x * 0.065) * 4.5 - 2.0
 			var dist_river := absf(p.z - rz)
 			if dist_river < 8.5:
 				var t_r := clampf(1.0 - dist_river / 8.5, 0.0, 1.0)
-				if is_in_mud(p.x, p.z):
+				if is_in_mud(wp.x, wp.z):
 					col = col.lerp(lama_escura, t_r * 0.88)
 				else:
 					col = col.lerp(pedra_vau, t_r * 0.85)
@@ -720,7 +735,7 @@ func _sample_vertex_color(p: Vector3) -> Color:
 func _build_shallow_water() -> void:
 	water_mesh_instance = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(MAP_HALF_SIZE * 1.9, 17.0)
+	plane.size = Vector2(MAP_HALF_SIZE * 1.9, 17.0 * WORLD_SCALE)
 	water_mesh_instance.mesh = plane
 	var wmat := StandardMaterial3D.new()
 	wmat.albedo_color = Color(0.24, 0.34, 0.36, 0.55)
@@ -728,7 +743,7 @@ func _build_shallow_water() -> void:
 	wmat.roughness = 0.22
 	wmat.metallic = 0.12
 	water_mesh_instance.material_override = wmat
-	water_mesh_instance.position = Vector3(0.0, -0.78, -2.0)
+	water_mesh_instance.position = Vector3(0.0, -0.78, -2.0 * WORLD_SCALE)
 	water_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water_mesh_instance)
 
@@ -736,7 +751,7 @@ func _build_shallow_water() -> void:
 func _build_river_2_3_water() -> void:
 	river_2_3_mesh = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(MAP_HALF_SIZE * 2.0, 21.0)
+	plane.size = Vector2(MAP_HALF_SIZE * 2.0, 21.0 * WORLD_SCALE)
 	river_2_3_mesh.mesh = plane
 	var wmat := StandardMaterial3D.new()
 	wmat.albedo_color = Color(0.14, 0.58, 0.62, 0.66)
@@ -744,7 +759,7 @@ func _build_river_2_3_water() -> void:
 	wmat.roughness = 0.16
 	wmat.metallic = 0.22
 	river_2_3_mesh.material_override = wmat
-	river_2_3_mesh.position = Vector3(0.0, -0.60, -1.5)
+	river_2_3_mesh.position = Vector3(0.0, -0.60, -1.5 * WORLD_SCALE)
 	river_2_3_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	river_2_3_mesh.visible = false
 	add_child(river_2_3_mesh)
@@ -753,7 +768,7 @@ func _build_river_2_3_water() -> void:
 func _build_coastal_stream_water() -> void:
 	coastal_stream_mesh = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(14.5, 62.0)
+	plane.size = Vector2(14.5 * WORLD_SCALE, 62.0 * WORLD_SCALE)
 	coastal_stream_mesh.mesh = plane
 	var wmat := StandardMaterial3D.new()
 	wmat.albedo_color = Color(0.16, 0.34, 0.44, 0.62)
@@ -761,7 +776,7 @@ func _build_coastal_stream_water() -> void:
 	wmat.roughness = 0.18
 	wmat.metallic = 0.16
 	coastal_stream_mesh.material_override = wmat
-	coastal_stream_mesh.position = Vector3(34.5, -0.45, 5.0)
+	coastal_stream_mesh.position = Vector3(34.5 * WORLD_SCALE, -0.45, 5.0 * WORLD_SCALE)
 	coastal_stream_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	coastal_stream_mesh.visible = false
 	add_child(coastal_stream_mesh)
@@ -770,6 +785,10 @@ func _build_coastal_stream_water() -> void:
 # ==============================================================================
 # HELPERS DE INSTANCIACAO GLB + FALLBACK PROCEDURAL LIMPO
 # ==============================================================================
+
+func _decor_pt(pos2: Vector2) -> Vector2:
+	return pos2 * _decor_scale
+
 
 func _place_prop(
 	parent_node: Node3D,
@@ -782,10 +801,11 @@ func _place_prop(
 	tint_accent: Variant = null,
 	tint_strength := 0.32
 ) -> Node3D:
+	var wp := _decor_pt(pos2)
 	var inst: Node3D = AssetCatalog.instantiate(asset_id, extra_scale)
 	if inst == null:
 		return null
-	inst.position = Vector3(pos2.x, get_height(pos2.x, pos2.y) + y_bias, pos2.y)
+	inst.position = Vector3(wp.x, get_height(wp.x, wp.y) + y_bias, wp.y)
 	inst.rotation_degrees.y = yaw_deg
 	if tint_primary is Color and tint_accent is Color:
 		AssetCatalog.apply_heraldic_tint(inst, tint_primary as Color, tint_accent as Color, tint_strength)
@@ -796,9 +816,10 @@ func _place_prop(
 func _place_tree(parent_node: Node3D, asset_id: String, pos2: Vector2, yaw_deg: float, extra_scale: float, fallback_leaf: StandardMaterial3D) -> void:
 	if _place_prop(parent_node, asset_id, pos2, yaw_deg, extra_scale) != null:
 		return
+	var wp := _decor_pt(pos2)
 	var wood_mat := VisualFactory.get_mat("vau_wood", Color(0.38, 0.24, 0.14), 0.88)
 	var tr := Node3D.new()
-	tr.position = Vector3(pos2.x, get_height(pos2.x, pos2.y), pos2.y)
+	tr.position = Vector3(wp.x, get_height(wp.x, wp.y), wp.y)
 	var trunk := MeshInstance3D.new()
 	var tcyl := CylinderMesh.new()
 	tcyl.top_radius = 0.22 * extra_scale
@@ -823,6 +844,7 @@ func _place_rock(parent_node: Node3D, pos2: Vector2, yaw_deg: float, extra_scale
 	var aid := "prop_rock_small" if small else "prop_rock"
 	if _place_prop(parent_node, aid, pos2, yaw_deg, extra_scale, -0.08) != null:
 		return
+	var wp := _decor_pt(pos2)
 	var rmat := fallback_mat if fallback_mat != null else VisualFactory.get_mat("vau_rock", Color(0.38, 0.32, 0.27), 0.95)
 	var rock := MeshInstance3D.new()
 	var b := BoxMesh.new()
@@ -830,16 +852,17 @@ func _place_rock(parent_node: Node3D, pos2: Vector2, yaw_deg: float, extra_scale
 	b.size = Vector3(s * 1.25, s * 0.72, s)
 	rock.mesh = b
 	rock.material_override = rmat
-	rock.position = Vector3(pos2.x, get_height(pos2.x, pos2.y) + s * 0.22, pos2.y)
+	rock.position = Vector3(wp.x, get_height(wp.x, wp.y) + s * 0.22, wp.y)
 	rock.rotation_degrees.y = yaw_deg
 	parent_node.add_child(rock)
 
 
 func _place_medic_tent(parent_node: Node3D, pos2: Vector2, yaw_deg := 0.0) -> void:
+	var wp := _decor_pt(pos2)
 	var red_flag := VisualFactory.get_mat("flag_sertao", Color(0.76, 0.19, 0.14), 0.6)
 	var medic_cloth := VisualFactory.get_mat("medic_cloth", Color(0.90, 0.86, 0.78), 0.88)
 	var holder := Node3D.new()
-	holder.position = Vector3(pos2.x, get_height(pos2.x, pos2.y), pos2.y)
+	holder.position = Vector3(wp.x, get_height(wp.x, wp.y), wp.y)
 	holder.rotation_degrees.y = yaw_deg
 	parent_node.add_child(holder)
 
@@ -880,9 +903,10 @@ func _place_medic_tent(parent_node: Node3D, pos2: Vector2, yaw_deg := 0.0) -> vo
 func _place_palisade(parent_node: Node3D, pos2: Vector2, yaw_deg: float, extra_scale := 1.0) -> void:
 	if _place_prop(parent_node, "prop_palisade", pos2, yaw_deg, extra_scale) != null:
 		return
+	var wp := _decor_pt(pos2)
 	var wood_mat := VisualFactory.get_mat("vau_wood", Color(0.38, 0.24, 0.14), 0.88)
 	var holder := Node3D.new()
-	holder.position = Vector3(pos2.x, get_height(pos2.x, pos2.y), pos2.y)
+	holder.position = Vector3(wp.x, get_height(wp.x, wp.y), wp.y)
 	holder.rotation_degrees.y = yaw_deg
 	parent_node.add_child(holder)
 	for sx: float in [-1.2, -0.4, 0.4, 1.2]:
@@ -901,6 +925,7 @@ func _place_palisade(parent_node: Node3D, pos2: Vector2, yaw_deg: float, extra_s
 func _place_fort_piece(parent_node: Node3D, asset_id: String, pos2: Vector2, yaw_deg: float, extra_scale := 1.0) -> void:
 	if _place_prop(parent_node, asset_id, pos2, yaw_deg, extra_scale) != null:
 		return
+	var wp := _decor_pt(pos2)
 	var stone_mat := VisualFactory.get_mat("fort_stone_fb", Color(0.36, 0.36, 0.40), 0.92)
 	var b := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -912,14 +937,15 @@ func _place_fort_piece(parent_node: Node3D, asset_id: String, pos2: Vector2, yaw
 		bm.size = Vector3(6.2, 4.8, 2.2) * extra_scale
 	b.mesh = bm
 	b.material_override = stone_mat
-	b.position = Vector3(pos2.x, get_height(pos2.x, pos2.y) + bm.size.y * 0.5, pos2.y)
+	b.position = Vector3(wp.x, get_height(wp.x, wp.y) + bm.size.y * 0.5, wp.y)
 	b.rotation_degrees.y = yaw_deg
 	parent_node.add_child(b)
 
 
 func _place_torch(parent_node: Node3D, pos2: Vector2, add_light := false) -> void:
+	var wp := _decor_pt(pos2)
 	var holder := Node3D.new()
-	holder.position = Vector3(pos2.x, get_height(pos2.x, pos2.y), pos2.y)
+	holder.position = Vector3(wp.x, get_height(wp.x, wp.y), wp.y)
 	parent_node.add_child(holder)
 
 	var torch_glb: Node3D = AssetCatalog.instantiate("prop_torch", 1.15)
@@ -983,11 +1009,12 @@ func _spawn_banner(
 		return
 
 	# Fallback procedural
+	var wp := _decor_pt(pos2)
 	var wood_mat := VisualFactory.get_mat("vau_wood", Color(0.38, 0.24, 0.14), 0.88)
 	var cloth_mat := VisualFactory.get_mat("flag_" + faction_id, primary, 0.6)
 	var trim_mat := VisualFactory.get_mat("trim_" + faction_id, accent, 0.4, 0.4)
 	var h := Node3D.new()
-	h.position = Vector3(pos2.x, get_height(pos2.x, pos2.y), pos2.y)
+	h.position = Vector3(wp.x, get_height(wp.x, wp.y), wp.y)
 	h.scale = Vector3.ONE * extra_scale
 	var pole := MeshInstance3D.new()
 	var pc := CylinderMesh.new()
@@ -1022,12 +1049,12 @@ func _build_distant_mesas(parent_node: Node3D, col: Color) -> void:
 	var mesa_mat := VisualFactory.get_mat("mesa_" + col.to_html(false), col, 0.96)
 	for i in range(14):
 		var ang := (float(i) / 14.0) * TAU
-		var dist := 90.0 + float(i % 3) * 10.0
+		var dist := (90.0 + float(i % 3) * 10.0) * WORLD_SCALE
 		var m := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
-		cyl.top_radius = 12.0 + float(i % 3) * 4.0
-		cyl.bottom_radius = 22.0 + float(i % 4) * 5.0
-		cyl.height = 16.0 + float((i * 5) % 14)
+		cyl.top_radius = (12.0 + float(i % 3) * 4.0) * WORLD_SCALE
+		cyl.bottom_radius = (22.0 + float(i % 4) * 5.0) * WORLD_SCALE
+		cyl.height = 20.0 + float((i * 5) % 16)
 		cyl.radial_segments = 6
 		m.mesh = cyl
 		m.material_override = mesa_mat
@@ -1257,7 +1284,7 @@ func _build_map_1_2_decor(parent_node: Node3D) -> void:
 		for side_raw: float in [-1.0, 1.0]:
 			for layer_raw: float in [14.0, 25.5]:
 				var z := float(iz) + float((tree_idx * 17) % 5) - 2.0
-				var tx := get_trail_center_x(z)
+				var tx := sin(z * 0.085) * 6.5
 				var x: float = tx + side_raw * (layer_raw + float((tree_idx * 13) % 5) - 2.0)
 				tree_idx += 1
 				if absf(x) > 48.0:
@@ -1280,10 +1307,11 @@ func _build_map_1_2_decor(parent_node: Node3D) -> void:
 
 	# Comboio aliado de suprimentos no sul da trilha (z = 26 e z = 32.5)
 	for cz: float in [26.0, 32.5]:
-		var cx := get_trail_center_x(cz) - 2.2
+		var cx := sin(cz * 0.085) * 6.5 - 2.2
 		if _place_prop(parent_node, "prop_wagon", Vector2(cx, cz), 10.0, 1.05, 0.0, Color(0.18, 0.42, 0.78), Color(0.90, 0.78, 0.34), 0.30) == null:
+			var wcp := _decor_pt(Vector2(cx, cz))
 			var cart := Node3D.new()
-			cart.position = Vector3(cx, get_height(cx, cz), cz)
+			cart.position = Vector3(wcp.x, get_height(wcp.x, wcp.y), wcp.y)
 			cart.rotation_degrees.y = 10.0
 			var base := MeshInstance3D.new()
 			var bb := BoxMesh.new()
@@ -1443,7 +1471,7 @@ func _build_map_2_2_decor(parent_node: Node3D) -> void:
 			var x := float(ix) + float((idx * 13) % 5) - 2.0
 			var z := float(iz) + float((idx * 17) % 5) - 2.0
 			idx += 1
-			if not is_in_woods(x, z):
+			if not is_in_woods(x * WORLD_SCALE, z * WORLD_SCALE):
 				continue
 			if _get_map_2_2_trail_dist(x, z) < 6.4:
 				continue
@@ -1484,9 +1512,9 @@ func _build_map_2_3_decor(parent_node: Node3D) -> void:
 	var ag_primary: Color = cap_aguas.get("color", Color(0.16, 0.68, 0.72))
 	var ag_accent: Color = cap_aguas.get("accent", Color(0.92, 0.76, 0.28))
 
-	# Marcos de pedra e tochas guiando os 2 Vaus Firmes (Oeste x=-17 e Leste x=+17)
+	# Marcos de pedra e tochas guiando os 2 Vaus Firmes (Oeste x=-17 e Leste x=+17 em coords canonicas)
 	for fx: float in [-17.0, 17.0]:
-		var rz_f := get_river_2_3_center_z(fx)
+		var rz_f := sin(fx * 0.055) * 3.8 - 1.5
 		_place_rock(parent_node, Vector2(fx - 5.2, rz_f + 7.5), 18.0, 1.05, true, river_rock)
 		_place_rock(parent_node, Vector2(fx + 5.2, rz_f + 7.5), -24.0, 1.05, true, river_rock)
 		_place_torch(parent_node, Vector2(fx - 4.8, rz_f - 8.2), true)
@@ -1607,7 +1635,7 @@ func _build_rain_fx() -> void:
 
 	rain_positions.clear()
 	for i in range(count):
-		rain_positions.append(Vector3(randf_range(-36.0, 36.0), randf_range(1.0, 26.0), randf_range(-36.0, 36.0)))
+		rain_positions.append(Vector3(randf_range(-56.0, 56.0), randf_range(1.0, 26.0), randf_range(-56.0, 56.0)))
 
 
 func _step_rain(delta: float) -> void:
@@ -1618,8 +1646,8 @@ func _step_rain(delta: float) -> void:
 		p.x += delta * 2.8
 		if p.y < 0.0:
 			p.y = randf_range(20.0, 28.0)
-			p.x = randf_range(-36.0, 36.0)
-			p.z = randf_range(-36.0, 36.0)
+			p.x = randf_range(-56.0, 56.0)
+			p.z = randf_range(-56.0, 56.0)
 		rain_positions[i] = p
 		rain_mm.multimesh.set_instance_transform(i, Transform3D(tilt, p))
 

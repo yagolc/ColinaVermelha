@@ -125,7 +125,7 @@ func _setup_environment() -> void:
 
 	camera = Camera3D.new()
 	camera.fov = 52.0
-	camera.far = 260.0
+	camera.far = 380.0
 	add_child(camera)
 	camera.make_current()
 
@@ -140,7 +140,7 @@ func _apply_map_atmosphere(map_id: String) -> void:
 	sky_mat.ground_horizon_color = atm.get("ground_horizon_color", Color(0.74, 0.52, 0.34))
 	env_res.ambient_light_energy = float(atm.get("ambient_light_energy", 0.72))
 	env_res.fog_light_color = atm.get("fog_light_color", Color(0.84, 0.64, 0.44))
-	env_res.fog_density = float(atm.get("fog_density", 0.0040))
+	env_res.fog_density = float(atm.get("fog_density", 0.0040)) * 0.72
 	sun_light.light_color = atm.get("sun_color", Color(1.0, 0.89, 0.72))
 	sun_light.light_energy = float(atm.get("sun_energy", 1.35))
 	sun_light.rotation_degrees = atm.get("sun_rotation_deg", Vector3(-38.0, -34.0, 0.0))
@@ -1031,9 +1031,29 @@ func _step_autotest(dt: float) -> void:
 		cutscene.skip_all()
 		campaign.rank_id = "cabo"
 		_launch_battle("1.1")
-		director.trigger_phase2_ambush()
+		# Valida Conquista Dynasty Warriors: General comeca TRAVADO, Setor 1 gera Capitao e ondas Musou!
+		var gen_locked_start := (not director.final_general_unlocked) and (director.active_boss == null) and (director.bases_total == 3)
+		var b1: Dictionary = director.conquest_bases[1]
+		hero.global_position = VauTerrain.clamp_to_map(Vector3(b1["pos"]) + Vector3(0.0, 0.0, 6.0))
+		director.step_battle(0.1, null, 0.1)
+		var cap_spawned := bool(b1["captain_spawned"]) and is_instance_valid(b1["captain_unit"])
+		for _kc in range(18):
+			_update_battle_camera(0.08)
+		print("CONQUEST_CHECK locked=%s bases=%d reserves=%d cap_spawned=%s" % [str(gen_locked_start), director.bases_total, director.get_total_enemy_reserves(), str(cap_spawned)])
+		autotest_step = 15
+	elif autotest_step == 15 and autotest_timer > 1.55:
+		_save_shot("02a_conquista_setor_capitao.png")
+		# Derrota Capitao do Setor 1 e valida captura do setor + destrava General Final!
+		var b1b: Dictionary = director.conquest_bases[1]
+		if is_instance_valid(b1b["captain_unit"]):
+			(b1b["captain_unit"] as VauUnit).take_damage(99999.0, hero.global_position, true)
+		director.force_unlock_final_general()
+		print("CONQUEST_UNLOCK_CHECK bases=%d/%d caps=%d/%d gen_open=%s boss=%s" % [
+			director.bases_captured, director.bases_total, director.captains_defeated, director.captains_total, str(director.final_general_unlocked),
+			director.active_boss.unit_name if is_instance_valid(director.active_boss) else "none"
+		])
 		autotest_step = 2
-	elif autotest_step == 2 and autotest_timer > 1.95:
+	elif autotest_step == 2 and autotest_timer > 2.05:
 		# Avanca para o beat 2 (Boss Title Card do Alferes Gaspar!)
 		cutscene._skip_guard = 0.0
 		cutscene.advance_beat()
@@ -1108,7 +1128,10 @@ func _step_autotest(dt: float) -> void:
 		var back_ok := (hero.global_position.z > z_before + 0.8) and (absf(hero.rotation.y) < 0.08) and (hero._cur_anim_state == "walk_back")
 		hero.set_block_held(false)
 		print("BACKPEDAL_CHECK ok=%s dz=%.2f yaw=%.3f anim=%s" % [str(back_ok), hero.global_position.z - z_before, hero.rotation.y, hero._cur_anim_state])
-		# Reproduz o bug exato da 1.3: trava mira no Capitao Duarte, mata ele e espera >2.2s (apos queue_free em 1.8s)
+		# Reproduz o bug exato da 1.3: libera Capitao Duarte, trava mira, mata ele e espera >2.2s
+		director.force_unlock_final_general()
+		if cutscene.is_active():
+			cutscene.skip_all()
 		if is_instance_valid(director.active_boss):
 			lock_target = director.active_boss
 			lock_target.set_locked_on(true)
@@ -1122,11 +1145,14 @@ func _step_autotest(dt: float) -> void:
 		campaign.battle_statuses["2.2"] = "promovido"
 		campaign.fame = 420
 		campaign.save_to_disk()
-		# Valida a nova Batalha 2.3 (Confederacao das Aguas · Baltazar), Foco [G] e Execucao For Honor!
+		# Valida a Batalha 2.3 (Confederacao das Aguas · Baltazar), Conquista, Foco [G] e Execucao For Honor!
 		_launch_battle("2.3")
 		var mud_center := VauTerrain.is_in_mud(0.0, VauTerrain.get_river_2_3_center_z(0.0))
-		var ford_west_dry := not VauTerrain.is_in_mud(-17.0, VauTerrain.get_river_2_3_center_z(-17.0))
-		var ford_east_dry := not VauTerrain.is_in_mud(17.0, VauTerrain.get_river_2_3_center_z(17.0))
+		var ford_west_dry := not VauTerrain.is_in_mud(-17.0 * VauTerrain.WORLD_SCALE, VauTerrain.get_river_2_3_center_z(-17.0 * VauTerrain.WORLD_SCALE))
+		var ford_east_dry := not VauTerrain.is_in_mud(17.0 * VauTerrain.WORLD_SCALE, VauTerrain.get_river_2_3_center_z(17.0 * VauTerrain.WORLD_SCALE))
+		director.force_unlock_final_general()
+		if cutscene.is_active():
+			cutscene.skip_all()
 		var focus_ok := director.toggle_squad_focus_order(director.active_boss)
 		var baltazar_ok := is_instance_valid(director.active_boss) and director.active_boss.role == "baltazar_aguas"
 		# Testa Execucao For Honor em um inimigo comum com golpe forte
@@ -1171,7 +1197,14 @@ func _step_autotest(dt: float) -> void:
 		campaign.battle_statuses["2.3"] = "promovido"
 		campaign.save_to_disk()
 		_launch_battle("3.1")
-		if is_instance_valid(director.active_boss):
+		var b31_bases := director.bases_total
+		var b31_reserves := director.get_total_enemy_reserves()
+		print("BATTLE_3_1_CONQUEST bases=%d reserves=%d gen_locked=%s" % [b31_bases, b31_reserves, str(not director.final_general_unlocked)])
+		director.force_unlock_final_general()
+		if cutscene.is_active():
+			cutscene._skip_guard = 0.0
+			cutscene.advance_beat()
+		elif is_instance_valid(director.active_boss):
 			_play_boss_intro_cutscene(director.active_boss)
 			cutscene._skip_guard = 0.0
 			cutscene.advance_beat()

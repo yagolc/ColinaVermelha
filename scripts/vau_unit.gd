@@ -25,6 +25,13 @@ var unit_name := ""
 var slot_index := 0
 var difficulty_mode := "padrao" # padrao, veterano
 
+# Conquista estilo Dynasty Warriors: Setor/Base de origem, Capitao de Setor e Contra-Ataque
+var home_base_id := ""
+var home_base_pos := Vector3.INF
+var is_sector_captain := false
+var raid_target_pos := Vector3.INF
+var march_target_pos := Vector3.INF
+
 var max_hp := 72.0
 var hp := 72.0
 var max_posture := 75.0
@@ -135,6 +142,10 @@ func is_boss_role() -> bool:
 	]
 
 
+func is_officer_or_boss() -> bool:
+	return is_boss_role() or is_sector_captain or role == "sector_captain"
+
+
 func setup(p_role: String, p_is_ally: bool, p_slot: int, p_difficulty := "padrao", p_faction_id := "") -> void:
 	role = p_role
 	is_ally = p_is_ally
@@ -189,10 +200,35 @@ func setup(p_role: String, p_is_ally: bool, p_slot: int, p_difficulty := "padrao
 		"recruit":
 			max_hp = 132.0
 			max_posture = 78.0
-			base_speed = 5.0
-			attack_damage = 12.0
-			attack_cooldown = 1.72
+			base_speed = 5.2
+			attack_damage = 13.0
+			attack_cooldown = 1.70
 			unit_name = "Recruta"
+		"ally_footman":
+			max_hp = 104.0
+			max_posture = 62.0
+			base_speed = 5.3
+			attack_damage = 11.0
+			attack_cooldown = 1.85
+			unit_name = "Soldado da Coroa"
+		"footman":
+			max_hp = 38.0 * e_hp_m
+			max_posture = 38.0 * e_hp_m
+			base_speed = 4.9 if is_vet else 4.6
+			attack_damage = 11.0 * e_dmg_m
+			attack_cooldown = 2.35 * e_cd_m
+			unit_name = _faction_troop_name("Soldado")
+		"sector_captain":
+			is_sector_captain = true
+			max_hp = 265.0 * e_hp_m
+			max_posture = 118.0 * e_hp_m
+			base_speed = 5.5 if is_vet else 5.2
+			attack_damage = 23.0 * e_dmg_m
+			attack_range = 2.95
+			attack_cooldown = 1.62 * e_cd_m
+			has_shield_intact = (p_slot % 2 == 0)
+			heavy_radius = 4.3
+			unit_name = _faction_troop_name("Capitao")
 		"scout":
 			max_hp = 68.0 * e_hp_m
 			max_posture = 55.0 * e_hp_m
@@ -438,9 +474,9 @@ func _build_visuals() -> void:
 	var mount_y_off := 1.05 if is_mounted_boss else 0.0
 
 	# Barra de vida + barra de postura finas e discretas para a camera proxima
-	if is_big_boss or role in ["sergeant", "bento", "shield_enemy", "squad_veteran", "elite_knight", "heavy_brute"]:
-		var bw := 1.48 if role == "dom_henrique" else (1.30 if is_big_boss else 0.92)
-		var by := (3.55 if is_big_boss else 2.68) + mount_y_off
+	if is_big_boss or role in ["sergeant", "bento", "shield_enemy", "squad_veteran", "elite_knight", "heavy_brute", "sector_captain"]:
+		var bw := 1.48 if role == "dom_henrique" else (1.30 if is_big_boss else (1.14 if role == "sector_captain" else 0.92))
+		var by := (3.55 if is_big_boss else (3.12 if role == "sector_captain" else 2.68)) + mount_y_off
 
 		var bg := MeshInstance3D.new()
 		var bgbox := BoxMesh.new()
@@ -864,12 +900,12 @@ func step_ai(
 	if not is_ally and stagger_timer <= 0.0 and not windup_active:
 		guard_switch_timer -= delta
 		if guard_switch_timer <= 0.0:
-			var is_smart := is_boss_role() or role in ["elite_knight", "shield_enemy"]
-			if is_smart and hero and hero.alive and hero.lock_duel_active and randf() < (0.42 if is_boss_role() else 0.28):
+			var is_smart := is_officer_or_boss() or role in ["elite_knight", "shield_enemy"]
+			if is_smart and hero and hero.alive and hero.lock_duel_active and randf() < (0.42 if is_officer_or_boss() else 0.28):
 				guard_dir = hero.stance_dir
 			else:
 				guard_dir = _pick_next_guard_dir(guard_dir)
-			guard_switch_timer = randf_range(0.95, 1.55) if is_boss_role() else randf_range(1.4, 2.3)
+			guard_switch_timer = randf_range(0.95, 1.55) if is_officer_or_boss() else randf_range(1.4, 2.3)
 
 	# Gatilhos de fase de cada Chefe!
 	if role in ["alferes", "captain_duarte"] and not boss_enraged and hp <= max_hp * 0.58:
@@ -1198,6 +1234,17 @@ func step_ai(
 				desired = target.global_position
 			else:
 				desired = follow_hero_pt
+		elif role == "ally_footman":
+			if hero.alive and regroup_timer > 0.0:
+				desired = follow_hero_pt
+				spd *= 1.18
+				target = null
+			elif target and global_position.distance_to(target.global_position) < 16.0:
+				desired = target.global_position
+			elif march_target_pos.is_finite():
+				desired = march_target_pos
+			else:
+				desired = rally_anchor
 		else:
 			if hero.alive and regroup_timer > 0.0:
 				desired = follow_hero_pt
@@ -1205,13 +1252,31 @@ func step_ai(
 				target = null
 			else:
 				var anchor := sergeant_ref.global_position if sgt_alive else rally_anchor
-				if target and global_position.distance_to(target.global_position) < 9.5:
+				if target and global_position.distance_to(target.global_position) < 11.5:
 					desired = target.global_position
+				elif march_target_pos.is_finite() and not sgt_alive:
+					desired = march_target_pos
 				else:
 					desired = anchor + Vector3(float(slot_index - 3) * 2.1, 0.0, 2.6)
 	else:
-		# IA INIMIGA COORDENADA POR DOUTRINA E CHEFE:
-		if role in ["captain_strategist", "marechal_severino"]:
+		# IA INIMIGA COORDENADA POR SETOR, CONTRA-ATAQUE, DOUTRINA E CHEFE:
+		var leash_home := home_base_pos.is_finite() and not raid_target_pos.is_finite()
+		var dist_home := global_position.distance_to(home_base_pos) if leash_home else 0.0
+		var tgt_dist_home := target.global_position.distance_to(home_base_pos) if (leash_home and target != null and is_instance_valid(target)) else 0.0
+
+		if raid_target_pos.is_finite():
+			if target and global_position.distance_to(target.global_position) < 13.0:
+				desired = target.global_position
+			else:
+				desired = raid_target_pos
+		elif leash_home and (target == null or (tgt_dist_home > 26.0 and global_position.distance_to(target.global_position) > 12.0)):
+			# Defensores de setor guardam sua base ate o heroi ou aliados atacarem o setor!
+			var pat_ang := float(slot_index) * 1.37
+			var pat_r := 3.2 if is_sector_captain else (5.5 + float(slot_index % 3) * 2.1)
+			desired = home_base_pos + Vector3(cos(pat_ang) * pat_r, 0.0, sin(pat_ang) * pat_r)
+			if dist_home > 28.0:
+				target = null
+		elif role in ["captain_strategist", "marechal_severino"]:
 			var guards_near := 0
 			for eg in enemies:
 				if is_instance_valid(eg) and eg.alive and eg != self and eg.role in ["shield_enemy", "scout", "elite_knight"] and global_position.distance_to(eg.global_position) < 16.0:
@@ -1288,6 +1353,18 @@ func step_ai(
 				attack_timer = attack_cooldown
 				_start_windup(target, 0.62, false, false, true)
 				return
+		elif role == "sector_captain":
+			heavy_cd_timer -= delta
+			if heavy_cd_timer <= 0.0 and d <= heavy_radius + 0.6 and attack_timer <= 0.0:
+				heavy_cd_timer = 7.2 if difficulty_mode == "padrao" else 5.8
+				attack_timer = attack_cooldown
+				_start_windup(target, 1.04, true, false, false, false, "top")
+				return
+			if has_shield_intact and target == hero and d <= attack_range + 0.45 and shield_bash_cd <= 0.0 and attack_timer <= 0.0:
+				shield_bash_cd = 5.4 if difficulty_mode == "padrao" else 4.2
+				attack_timer = attack_cooldown
+				_start_windup(target, 0.60, false, false, true)
+				return
 		elif role == "heavy_brute":
 			heavy_cd_timer -= delta
 			if heavy_cd_timer <= 0.0 and d <= heavy_radius + 0.5 and attack_timer <= 0.0:
@@ -1301,8 +1378,8 @@ func step_ai(
 			_start_windup(target, 0.62, false, false, true)
 			return
 
-		# Em duelo travado (For Honor), elites e chefes tentam Quebra de Guarda se o heroi ficar so defendendo!
-		if not is_ally and target == hero and hero.lock_duel_active and (is_boss_role() or role in ["elite_knight", "shield_enemy"]) and d <= attack_range + 0.35 and gb_cd_timer <= 0.0 and attack_timer <= 0.0:
+		# Em duelo travado (For Honor), capitaes, elites e chefes tentam Quebra de Guarda se o heroi ficar so defendendo!
+		if not is_ally and target == hero and hero.lock_duel_active and (is_officer_or_boss() or role in ["elite_knight", "shield_enemy"]) and d <= attack_range + 0.35 and gb_cd_timer <= 0.0 and attack_timer <= 0.0:
 			if hero.is_blocking or randf() < 0.24:
 				gb_cd_timer = 7.2 if difficulty_mode == "padrao" else 5.6
 				attack_timer = attack_cooldown
@@ -1312,6 +1389,8 @@ func step_ai(
 		if d <= attack_range and attack_timer <= 0.0:
 			attack_timer = attack_cooldown * randf_range(0.90, 1.15)
 			var wind := 0.64 if (not is_ally and target == hero) else 0.34
+			if role == "footman" and target == hero:
+				wind = 0.72
 			if role == "dona_catarina" and target == hero:
 				wind = 0.54
 			if difficulty_mode == "veterano" and not is_ally and target == hero:
@@ -1319,7 +1398,7 @@ func step_ai(
 			if role in ["alferes", "captain_duarte", "dona_catarina", "dom_henrique"] and target == hero:
 				boss_combo_left = 2 if boss_enraged else 1
 			var chosen_dir := _pick_next_guard_dir("")
-			if not is_ally and target == hero and hero.lock_duel_active and (is_boss_role() or role == "elite_knight") and randf() < 0.62:
+			if not is_ally and target == hero and hero.lock_duel_active and (is_officer_or_boss() or role == "elite_knight") and randf() < 0.62:
 				chosen_dir = _pick_next_guard_dir(hero.stance_dir)
 			_start_windup(target, wind, false, false, false, false, chosen_dir)
 
@@ -1451,9 +1530,9 @@ func take_damage(amount: float, from_pos: Vector3, break_guard := false, kb_mult
 		if dot_front < -0.25:
 			is_flanked = true
 
-	# Bloqueio Direcional estilo For Honor (em duelo travado, elites/chefes defendem ataques leves na mesma direcao da guarda!)
+	# Bloqueio Direcional estilo For Honor (em duelo travado, capitaes/elites/chefes defendem ataques leves na mesma direcao da guarda!)
 	var dir_matches := duel_mode and (not is_ally) and (attack_dir_in in ["left", "top", "right"]) and (attack_dir_in == guard_dir) and (not windup_active) and (stagger_timer <= 0.0) and (not is_flanked)
-	var can_dir_block := dir_matches and (not break_guard) and (is_boss_role() or role in ["elite_knight", "shield_enemy"])
+	var can_dir_block := dir_matches and (not break_guard) and (is_officer_or_boss() or role in ["elite_knight", "shield_enemy"])
 
 	if stagger_timer > 0.0:
 		final_dmg *= 1.60 # Contra-ataque apos Parry, Quebra de Guarda ou Quebra de Postura!

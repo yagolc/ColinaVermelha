@@ -25,14 +25,17 @@ signal damage_flash_requested(strength: float)
 signal boss_intro_requested(boss: VauUnit)
 signal duel_lock_requested(boss: VauUnit)
 
-const MEDIC_POS := Vector3(-11.0, 0.0, 22.0)
-const MEDIC_POS_1_2 := Vector3(-8.5, 0.0, 27.0)
-const MEDIC_POS_1_3 := Vector3(-10.0, 0.0, 27.0)
-const MEDIC_POS_2_1 := Vector3(-8.0, 0.0, 27.0)
-const MEDIC_POS_2_2 := Vector3(-10.0, 0.0, 27.0)
-const MEDIC_POS_2_3 := Vector3(-12.0, 0.0, 26.0)
-const MEDIC_POS_3_1 := Vector3(-12.0, 0.0, 28.0)
+const MEDIC_POS := Vector3(-11.0, 0.0, 32.0)
+const MEDIC_POS_1_2 := Vector3(-8.5, 0.0, 33.0)
+const MEDIC_POS_1_3 := Vector3(-10.0, 0.0, 33.0)
+const MEDIC_POS_2_1 := Vector3(-8.0, 0.0, 33.0)
+const MEDIC_POS_2_2 := Vector3(-10.0, 0.0, 33.0)
+const MEDIC_POS_2_3 := Vector3(-12.0, 0.0, 33.0)
+const MEDIC_POS_3_1 := Vector3(-12.0, 0.0, 35.0)
 const WIND_DRIFT := Vector3(3.4, 0.0, 0.0)
+
+const MAX_ACTIVE_ENEMIES := 24
+const MAX_ACTIVE_ALLIES := 14
 
 var hero: HeroRecruit
 var audio: WarAudioSynth
@@ -114,9 +117,30 @@ var duel_invader_extra: VauUnit = null
 var duel_interceptor: VauUnit = null
 var duel_ring_mesh: MeshInstance3D = null
 
+# Conquista Territorial estilo Dynasty Warriors (Setores, Guarnicoes, Capitaes e General só no Final!)
+var conquest_bases: Array[Dictionary] = []
+var hq_base: Dictionary = {}
+var final_general_unlocked := false
+var final_general_role := ""
+var final_general_pos := Vector3.ZERO
+var final_general_label := ""
+var bases_captured := 0
+var bases_total := 0
+var captains_defeated := 0
+var captains_total := 0
+var conquest_phase := 1 # 1=Vanguarda, 2=Conquista dos Setores, 3=General em Campo!
+var counter_attack_timer := 68.0
+var ally_wave_timer := 18.0
+var _unit_slot_seq := 100
+
+# Contador Musou de K.O. & Combo
+var combo_hits := 0
+var combo_timer := 0.0
+var max_combo := 0
+
 var morale := 56.0
-var medic_charges := 2
-var medic_max_charges := 2
+var medic_charges := 3
+var medic_max_charges := 3
 var reinforce_timer := 70.0
 var phase1_timer := 0.0
 var phase1_flank_sent := false
@@ -179,22 +203,26 @@ func is_battle_active() -> bool:
 	]
 
 
+func _scaled_pos(p: Vector3) -> Vector3:
+	return VauTerrain.clamp_to_map(Vector3(p.x * VauTerrain.WORLD_SCALE, 0.0, p.z * VauTerrain.WORLD_SCALE))
+
+
 func get_medic_pos() -> Vector3:
 	match battle_id:
 		"1.2":
-			return MEDIC_POS_1_2
+			return _scaled_pos(MEDIC_POS_1_2)
 		"1.3":
-			return MEDIC_POS_1_3
+			return _scaled_pos(MEDIC_POS_1_3)
 		"2.1":
-			return MEDIC_POS_2_1
+			return _scaled_pos(MEDIC_POS_2_1)
 		"2.2":
-			return MEDIC_POS_2_2
+			return _scaled_pos(MEDIC_POS_2_2)
 		"2.3":
-			return MEDIC_POS_2_3
+			return _scaled_pos(MEDIC_POS_2_3)
 		"3.1":
-			return MEDIC_POS_3_1
+			return _scaled_pos(MEDIC_POS_3_1)
 		_:
-			return MEDIC_POS
+			return _scaled_pos(MEDIC_POS)
 
 
 func clear_entities() -> void:
@@ -213,6 +241,28 @@ func clear_entities() -> void:
 		if is_instance_valid(w["root"]):
 			w["root"].queue_free()
 	arrow_wagons.clear()
+	for cb in conquest_bases:
+		if is_instance_valid(cb.get("root", null)):
+			(cb["root"] as Node).queue_free()
+	conquest_bases.clear()
+	if not hq_base.is_empty() and is_instance_valid(hq_base.get("root", null)):
+		(hq_base["root"] as Node).queue_free()
+	hq_base.clear()
+	final_general_unlocked = false
+	final_general_role = ""
+	final_general_pos = Vector3.ZERO
+	final_general_label = ""
+	bases_captured = 0
+	bases_total = 0
+	captains_defeated = 0
+	captains_total = 0
+	conquest_phase = 1
+	counter_attack_timer = 68.0
+	ally_wave_timer = 18.0
+	_unit_slot_seq = 100
+	combo_hits = 0
+	combo_timer = 0.0
+	max_combo = 0
 	if hill_flag_node and is_instance_valid(hill_flag_node):
 		hill_flag_node.queue_free()
 	hill_flag_node = null
@@ -318,7 +368,7 @@ func start_battle(weapon_style: String, p_difficulty := "padrao", camp_bonuses: 
 	awaiting_revive_choice = false
 	var base_morale := 54.0 if difficulty_mode == "veterano" else 58.0
 	morale = clampf(base_morale + bonus_morale, 25.0, 100.0)
-	medic_max_charges = 2 + maxi(0, extra_medic)
+	medic_max_charges = 3 + maxi(0, extra_medic)
 	medic_charges = medic_max_charges
 	battle_elapsed = 0.0
 	rally_order_cd = 0.0
@@ -376,53 +426,32 @@ func start_battle(weapon_style: String, p_difficulty := "padrao", camp_bonuses: 
 
 
 func _start_battle_1_1(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, camp_bonuses: Dictionary) -> void:
-	var start_pos := Vector3(-1.5, 0.0, 15.5)
+	var start_pos := _scaled_pos(Vector3(-1.5, 0.0, 26.0))
 	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
 	hero.active_formation = formation_mode
 
 	state = "phase1_march"
-	reinforce_timer = 104.0 if difficulty_mode == "veterano" else 95.0
 	phase1_timer = 0.0
 	phase1_flank_sent = false
-	phase2_wave_timer = 26.0 if difficulty_mode == "veterano" else 32.0
 	arrow_timer = 4.4 if difficulty_mode == "veterano" else 5.2
 
-	sergeant = _spawn_unit("sergeant", true, 0, Vector3(0.0, 0.0, 10.5))
-	bento = _spawn_unit("bento", true, 1, Vector3(2.8, 0.0, 13.5))
-	if is_cabo_player:
-		bento.in_cabo_squad = true
-		bento.squad_slot = 0
-		var v1 := _spawn_unit("squad_veteran", true, 2, Vector3(-3.2, 0.0, 12.2))
-		var v2 := _spawn_unit("squad_veteran", true, 3, Vector3(3.4, 0.0, 12.2))
-		var v3 := _spawn_unit("squad_veteran", true, 4, Vector3(-4.5, 0.0, 14.5))
-		v1.in_cabo_squad = true
-		v1.squad_slot = 1
-		v2.in_cabo_squad = true
-		v2.squad_slot = 2
-		v3.in_cabo_squad = true
-		v3.squad_slot = 3
-	else:
-		_spawn_unit("ally_shield", true, 2, Vector3(-3.2, 0.0, 11.8))
-		_spawn_unit("ally_shield", true, 3, Vector3(3.2, 0.0, 11.8))
-		_spawn_unit("recruit", true, 4, Vector3(-6.2, 0.0, 14.5))
-	_spawn_unit("recruit", true, 5, Vector3(6.2, 0.0, 14.8))
-	_spawn_unit("recruit", true, 6, Vector3(-3.5, 0.0, 16.8))
-	_spawn_unit("recruit", true, 7, Vector3(2.4, 0.0, 17.2))
-
-	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_spawn_allied_core(start_pos, true, ally_hp_mult, bento_wounded)
 	_apply_pre_battle_plan_positioning(start_pos)
 
-	_spawn_unit("shield_enemy", false, 0, Vector3(-4.2, 0.0, -9.5))
-	_spawn_unit("shield_enemy", false, 1, Vector3(0.0, 0.0, -9.2))
-	_spawn_unit("shield_enemy", false, 2, Vector3(4.2, 0.0, -9.5))
-	for i in range(5):
-		var sx := -11.0 + float(i) * 5.5
-		var sz := -11.5 - float(i % 2) * 3.0
-		_spawn_unit("scout", false, 3 + i, Vector3(sx, 0.0, sz))
+	# Conquista Dynasty Warriors (1.1): 3 Setores + 3 Capitaes -> Alferes Gaspar so no final!
+	_create_conquest_base("ally_hq", "Acampamento Sul", _scaled_pos(Vector3(0.0, 0.0, 31.0)), "ally", 0, "", false)
+	_create_conquest_base("s1", "Vau Central", _scaled_pos(Vector3(0.0, 0.0, -3.0)), "enemy", 28, "Capitao Roque do Vau", false)
+	_create_conquest_base("s2", "Passagem Oeste", _scaled_pos(Vector3(-23.0, 0.0, -10.0)), "enemy", 26, "Capitao Bras da Margem", false)
+	_create_conquest_base("s3", "Chapada dos Arqueiros", _scaled_pos(Vector3(18.5, 0.0, -23.0)), "enemy", 30, "Capitao-Arqueiro Simao", true)
+	_create_hq_base("Estandarte do Sertao", _scaled_pos(Vector3(0.0, 0.0, -33.0)), "alferes", "Alferes Gaspar")
 
-	_spawn_unit("archer", false, 8, Vector3(13.5, 0.0, -22.5))
-	_spawn_unit("archer", false, 9, Vector3(18.5, 0.0, -24.0))
-	_spawn_unit("archer", false, 10, Vector3(-12.0, 0.0, -22.0))
+	# Vanguarda inicial de soldados para combate imediato ao marchar
+	for i in range(6):
+		var vx := (-11.0 + float(i) * 4.4) * VauTerrain.WORLD_SCALE
+		var vz := (4.0 - float(i % 2) * 3.0) * VauTerrain.WORLD_SCALE
+		var u := _spawn_unit("footman" if i % 2 == 0 else "scout", false, _next_slot(), Vector3(vx, 0.0, vz))
+		u.home_base_id = "s1"
+		u.home_base_pos = conquest_bases[1]["pos"]
 
 	audio.battle_active = true
 	audio.play_sfx("horn", -5.0)
@@ -431,543 +460,817 @@ func _start_battle_1_1(bonus_stamina: float, bonus_impetus: float, ally_hp_mult:
 	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
 	var camp_notes: Array = camp_bonuses.get("notes", [])
 	var prep_line := " · +%d bonus ativos" % camp_notes.size() if not camp_notes.is_empty() else ""
-	if is_cabo_player:
-		objective_updated.emit(
-			"COMANDO DE CABO%s: Use Formacoes [Z/X/C] e Olhar [V] para romper o Vau Seco!" % diff_tag,
-			"BONUS DE CABO: Silencie os 3 arqueiros da chapada (+20 Fama) e derrote Gaspar%s" % prep_line
-		)
-		alert_triggered.emit("ESQUADRAO PRONTO! Use [Z] Cunha, [X] Muralha, [C] Pinca e [V] Olhar de General!", Color(0.98, 0.84, 0.34))
-	else:
-		objective_updated.emit(
-			"BASICO%s: Rompa a parede de escudos no Vau Seco e proteja seus flancos!" % diff_tag,
-			"TATICA: [E] quebra escudos · Flanco +35%% dano%s" % prep_line
-		)
-		var wound_warn := " (Bento entrou ferido — proteja-o!)" if bento_wounded else ""
-		alert_triggered.emit("SARGENTO TEODORO: 'PAREDE DE ESCUDOS INIMIGA A FRENTE! NAO DEEM AS COSTAS!'%s" % wound_warn, Color(0.45, 0.85, 1.0))
+	objective_updated.emit(
+		"CONQUISTA%s: Tome os 3 Setores (0/3) e derrote os 3 Capitaes da Liga no Vau Seco!" % diff_tag,
+		"FINAL: Conquiste todos os setores para forcar o Alferes Gaspar a sair do QG Norte!%s" % prep_line
+	)
+	var wound_warn := " (Bento entrou ferido — proteja-o!)" if bento_wounded else ""
+	alert_triggered.emit("GUERRA NO VAU SECO! Conquiste os 3 Setores inimigos (Vau Central, Oeste e Chapada) para abrir o QG do Alferes Gaspar!%s" % wound_warn, Color(0.98, 0.84, 0.34))
 
 
 func _start_battle_1_2(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
-	var start_pos := Vector3(-4.2, 0.0, 13.5) if is_cabo_player else Vector3(0.5, 0.0, 21.0)
+	var start_pos := _scaled_pos(Vector3(0.0, 0.0, 26.0))
 	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
 	hero.active_formation = formation_mode
 
 	state = "b12_ambush"
 	outposts_total = 2
-	reinforce_timer = 106.0 if difficulty_mode == "veterano" else 98.0
-	arrow_timer = 3.6 if difficulty_mode == "veterano" else 4.4
+	arrow_timer = 4.2 if difficulty_mode == "veterano" else 5.0
 
-	if is_cabo_player:
-		bento = _spawn_unit("bento", true, 0, start_pos + Vector3(2.2, 0.0, 1.5))
-		bento.in_cabo_squad = true
-		bento.squad_slot = 0
-		for i in range(3):
-			var v := _spawn_unit("squad_veteran", true, 1 + i, start_pos + Vector3(-2.4 + float(i) * 2.2, 0.0, 2.8))
-			v.in_cabo_squad = true
-			v.squad_slot = 1 + i
-		sergeant = _spawn_unit("sergeant", true, 4, Vector3(1.5, 0.0, 18.0))
-		sergeant.unit_name = "Sargento Teodoro" if sgt_alive_camp else "Sargento Braga"
-		_spawn_unit("ally_shield", true, 5, Vector3(-1.5, 0.0, 19.5))
-		_spawn_unit("ally_shield", true, 6, Vector3(4.2, 0.0, 19.5))
-		_spawn_unit("recruit", true, 7, Vector3(1.2, 0.0, 22.0))
-	else:
-		sergeant = _spawn_unit("sergeant", true, 0, Vector3(0.5, 0.0, 16.5))
-		sergeant.unit_name = "Sargento Teodoro" if sgt_alive_camp else "Sargento Braga"
-		bento = _spawn_unit("bento", true, 1, Vector3(3.2, 0.0, 19.5))
-		_spawn_unit("ally_shield", true, 2, Vector3(-2.6, 0.0, 18.0))
-		_spawn_unit("ally_shield", true, 3, Vector3(3.4, 0.0, 18.0))
-		_spawn_unit("recruit", true, 4, Vector3(-4.0, 0.0, 21.5))
-		_spawn_unit("recruit", true, 5, Vector3(4.5, 0.0, 22.0))
-
-	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_spawn_allied_core(start_pos, sgt_alive_camp, ally_hp_mult, bento_wounded)
 	_apply_pre_battle_plan_positioning(start_pos)
 
-	_spawn_arrow_wagon("Carroca Oeste", Vector3(-24.0, 0.0, -4.0))
-	_spawn_arrow_wagon("Carroca Leste", Vector3(24.0, 0.0, -14.0))
+	_spawn_arrow_wagon("Carroca Oeste", _scaled_pos(Vector3(-24.0, 0.0, -4.0)))
+	_spawn_arrow_wagon("Carroca Leste", _scaled_pos(Vector3(24.0, 0.0, -14.0)))
 
-	_spawn_unit("shield_enemy", false, 0, Vector3(-2.8, 0.0, 3.0))
-	_spawn_unit("shield_enemy", false, 1, Vector3(2.8, 0.0, 2.5))
-	_spawn_unit("scout", false, 2, Vector3(0.0, 0.0, -1.5))
+	_create_conquest_base("ally_hq", "Comboio do Planalto", _scaled_pos(Vector3(0.0, 0.0, 31.0)), "ally", 0, "", false)
+	_create_conquest_base("s1", "Clareira Oeste", _scaled_pos(Vector3(-22.0, 0.0, -3.0)), "enemy", 30, "Capitao-Emboscador Ivo", true)
+	_create_conquest_base("s2", "Clareira Leste", _scaled_pos(Vector3(22.0, 0.0, -13.0)), "enemy", 32, "Capitao-Emboscador Caio", true)
+	_create_conquest_base("s3", "Barricada da Trilha", _scaled_pos(Vector3(0.0, 0.0, -19.0)), "enemy", 34, "Capitao-Escudo Baltar", false)
+	_create_hq_base("Posto de Comando Norte", _scaled_pos(Vector3(0.0, 0.0, -33.0)), "captain_strategist", "Capitao Valerio")
 
-	var amb_positions := [
-		["scout", Vector3(-16.0, 0.0, 4.0)],
-		["scout", Vector3(-20.5, 0.0, -2.5)],
-		["archer", Vector3(-25.0, 0.0, -8.0)],
-		["scout", Vector3(16.5, 0.0, -2.0)],
-		["scout", Vector3(21.0, 0.0, -10.5)],
-		["archer", Vector3(25.5, 0.0, -17.5)],
-	]
-	for idx in range(amb_positions.size()):
-		var ap: Array = amb_positions[idx]
-		var eu := _spawn_unit(str(ap[0]), false, 3 + idx, ap[1])
-		eu.hidden_in_woods = true
-
-	captain_valerio = _spawn_unit("captain_strategist", false, 20, Vector3(0.0, 0.0, -28.0))
-	active_boss = captain_valerio
-	_spawn_unit("shield_enemy", false, 21, Vector3(-3.8, 0.0, -24.5))
-	_spawn_unit("shield_enemy", false, 22, Vector3(0.0, 0.0, -24.0))
-	_spawn_unit("shield_enemy", false, 23, Vector3(3.8, 0.0, -24.5))
-	_spawn_unit("archer", false, 24, Vector3(-7.0, 0.0, -30.5))
-	_spawn_unit("archer", false, 25, Vector3(7.0, 0.0, -30.5))
+	# Emboscadores iniciais na trilha de barro
+	for i in range(6):
+		var eu := _spawn_unit("footman" if i % 2 == 0 else "scout", false, _next_slot(), _scaled_pos(Vector3(-8.0 + float(i) * 3.2, 0.0, 6.0 - float(i % 2) * 3.5)))
+		eu.home_base_id = "s3"
+		eu.home_base_pos = conquest_bases[3]["pos"]
 
 	audio.battle_active = true
 	audio.play_sfx("horn", -4.5, 0.85)
 	screen_changed.emit("battle")
-	boss_updated.emit(
-		captain_valerio.unit_name,
-		captain_valerio.hp,
-		captain_valerio.max_hp,
-		captain_valerio.posture,
-		captain_valerio.max_posture,
-		false,
-		false,
-		true
-	)
+	boss_updated.emit("", 0.0, 1.0, 0.0, 1.0, false, false, false)
 	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
 	var camp_notes: Array = camp_bonuses.get("notes", [])
 	var prep_line := " · %s" % " | ".join(camp_notes) if not camp_notes.is_empty() else ""
-	if is_cabo_player:
-		objective_updated.emit(
-			"OBRIGACAO DE CABO%s: Destrua as 2 Carrocas de Flechas na mata (0/2) usando [Z/X/C] e Olhar [V]!" % diff_tag,
-			"FEITO DE CABO: Quebre a guarda do Capitao Valerio (recusa duelo) com 2+ homens vivos!%s" % prep_line
-		)
-		alert_triggered.emit("MISSAO DE CABO: Aperte [V] Olhar de General para revelar emboscadas e carrocas na mata! [X] Muralha freia flechas!", Color(0.98, 0.84, 0.34))
-	else:
-		objective_updated.emit(
-			"BASICO (RECRUTA)%s: Sobreviva a emboscada na Trilha do Barro (%ds) sob %s" % [diff_tag, int(ceil(reinforce_timer)), sergeant.unit_name],
-			"FEITO EXTRAORDINARIO -> CABO: Queime as 2 Carrocas (0/2) e cace o Capitao Valerio na mata!%s" % prep_line
-		)
-		alert_triggered.emit("%s: 'EMBOSCADA NA MATA! FLECHAS DOS DOIS LADOS! SEGUREM A TRILHA!'" % sergeant.unit_name.to_upper(), Color(0.45, 0.85, 1.0))
+	objective_updated.emit(
+		"CONQUISTA%s: Tome os 3 Setores (0/3) e queime as 2 Carrocas de Flechas (0/2)!" % diff_tag,
+		"FINAL: Derrube os 3 Capitaes da mata para expor o Capitao Valerio no Posto Norte!%s" % prep_line
+	)
+	alert_triggered.emit("TRILHA DO BARRO! Limpe as 2 Clareiras (queime as Carrocas) e a Barricada para encurralar o Capitao Valerio!", Color(0.98, 0.84, 0.34))
 
 
 func _start_battle_1_3(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
-	# BATALHA 1.3: A PASSAGEM DA COLINA VERMELHA (Climax do Ato I — Sertao Vermelho)
-	var start_pos := Vector3(0.0, 0.0, 21.5)
+	var start_pos := _scaled_pos(Vector3(0.0, 0.0, 26.5))
 	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
 	hero.active_formation = formation_mode
 
 	state = "b13_hill"
-	reinforce_timer = 128.0 if difficulty_mode == "veterano" else 118.0
-	arrow_timer = 3.4 if difficulty_mode == "veterano" else 4.2
+	arrow_timer = 4.0 if difficulty_mode == "veterano" else 4.8
 
-	# Forca aliada escala por Patente: Recruta (7), Cabo (10), Capitao+ (10 + Tenente Bento + Cavalo [H])
-	sergeant = _spawn_unit("sergeant", true, 0, Vector3(-2.4, 0.0, 17.5))
-	sergeant.unit_name = "Sargento Teodoro" if sgt_alive_camp else "Sargento Braga"
-	bento = _spawn_unit("bento", true, 1, Vector3(2.8, 0.0, 18.5))
-	bento.unit_name = "Tenente Bento" if rank_order >= 2 else "Bento"
-
-	if rank_order == 0:
-		_spawn_unit("ally_shield", true, 2, Vector3(-4.5, 0.0, 18.5))
-		_spawn_unit("ally_shield", true, 3, Vector3(4.5, 0.0, 18.5))
-		_spawn_unit("recruit", true, 4, Vector3(-6.2, 0.0, 21.0))
-		_spawn_unit("recruit", true, 5, Vector3(6.2, 0.0, 21.0))
-		_spawn_unit("recruit", true, 6, Vector3(0.0, 0.0, 23.0))
-	elif rank_order == 1:
-		bento.in_cabo_squad = true
-		bento.squad_slot = 0
-		for i in range(3):
-			var sv := _spawn_unit("squad_veteran", true, 2 + i, Vector3(-3.2 + float(i) * 3.2, 0.0, 19.5))
-			sv.in_cabo_squad = true
-			sv.squad_slot = 1 + i
-		_spawn_unit("ally_shield", true, 5, Vector3(-6.5, 0.0, 18.2))
-		_spawn_unit("ally_shield", true, 6, Vector3(6.5, 0.0, 18.2))
-		_spawn_unit("recruit", true, 7, Vector3(-4.2, 0.0, 22.5))
-		_spawn_unit("recruit", true, 8, Vector3(4.2, 0.0, 22.5))
-		_spawn_unit("recruit", true, 9, Vector3(0.0, 0.0, 23.8))
-	else:
-		bento.in_cabo_squad = true
-		bento.squad_slot = 0
-		for i in range(4):
-			var sv := _spawn_unit("squad_veteran", true, 2 + i, Vector3(-4.5 + float(i) * 3.0, 0.0, 19.2))
-			sv.in_cabo_squad = true
-			sv.squad_slot = 1 + i
-		_spawn_unit("ally_shield", true, 6, Vector3(-7.0, 0.0, 17.8))
-		_spawn_unit("ally_shield", true, 7, Vector3(7.0, 0.0, 17.8))
-		_spawn_unit("recruit", true, 8, Vector3(-4.0, 0.0, 22.8))
-		_spawn_unit("recruit", true, 9, Vector3(4.0, 0.0, 22.8))
-
-	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_spawn_allied_core(start_pos, sgt_alive_camp, ally_hp_mult, bento_wounded)
 	_apply_pre_battle_plan_positioning(start_pos)
 
-	# Encosta inferior: parede de escudos (z = 2..-4)
-	_spawn_unit("shield_enemy", false, 0, Vector3(-4.5, 0.0, 1.5))
-	_spawn_unit("shield_enemy", false, 1, Vector3(0.0, 0.0, 2.0))
-	_spawn_unit("shield_enemy", false, 2, Vector3(4.5, 0.0, 1.5))
-	_spawn_unit("scout", false, 3, Vector3(-9.0, 0.0, -3.0))
-	_spawn_unit("scout", false, 4, Vector3(9.0, 0.0, -3.0))
+	_create_conquest_base("ally_hq", "Base da Colina", _scaled_pos(Vector3(0.0, 0.0, 31.5)), "ally", 0, "", false)
+	_create_conquest_base("s1", "Encosta Oeste", _scaled_pos(Vector3(-18.0, 0.0, 5.0)), "enemy", 30, "Capitao Tarcisio", false)
+	_create_conquest_base("s2", "Encosta Leste", _scaled_pos(Vector3(18.0, 0.0, 3.0)), "enemy", 30, "Capitao Nuno", false)
+	_create_conquest_base("s3", "Palicada da Subida", _scaled_pos(Vector3(0.0, 0.0, -11.5)), "enemy", 36, "Capitao-Lanceiro Lazaro", true)
+	_create_conquest_base("s4", "Barranco do Carcara", _scaled_pos(Vector3(-15.5, 0.0, -23.5)), "enemy", 34, "Capitao Bento-Ruivo", true)
+	_create_hq_base("Cume da Colina Vermelha", _scaled_pos(Vector3(0.0, 0.0, -31.0)), "captain_duarte", "Capitao Duarte")
 
-	# Meio da ladeira: defensores + arqueiros da encosta (z = -12)
-	_spawn_unit("shield_enemy", false, 5, Vector3(-3.5, 0.0, -11.5))
-	_spawn_unit("shield_enemy", false, 6, Vector3(3.5, 0.0, -11.5))
-	_spawn_unit("scout", false, 7, Vector3(-11.0, 0.0, -12.5))
-	_spawn_unit("scout", false, 8, Vector3(11.0, 0.0, -12.5))
-	_spawn_unit("archer", false, 9, Vector3(-13.5, 0.0, -15.5))
-	_spawn_unit("archer", false, 10, Vector3(13.5, 0.0, -15.5))
-	_spawn_unit("archer", false, 11, Vector3(0.0, 0.0, -17.0))
-
-	# Cume da Colina Vermelha: Capitao Duarte + guarda do Estandarte (z = -24..-30)
-	var duarte := _spawn_unit("captain_duarte", false, 20, Vector3(0.0, 0.0, -26.0))
-	active_boss = duarte
-	_spawn_unit("shield_enemy", false, 21, Vector3(-4.5, 0.0, -24.5))
-	_spawn_unit("shield_enemy", false, 22, Vector3(4.5, 0.0, -24.5))
-	_spawn_unit("archer", false, 23, Vector3(-9.5, 0.0, -29.0))
-	_spawn_unit("archer", false, 24, Vector3(9.5, 0.0, -29.0))
-
-	_spawn_hill_flag(Vector3(0.0, 0.0, -30.0), "sertao_vermelho")
+	_spawn_hill_flag(_scaled_pos(Vector3(0.0, 0.0, -33.5)), "sertao_vermelho")
 
 	audio.battle_active = true
 	audio.play_sfx("horn", -3.5, 0.90)
 	screen_changed.emit("battle")
-	boss_updated.emit(
-		duarte.unit_name + " (COLINA VERMELHA)",
-		duarte.hp,
-		duarte.max_hp,
-		duarte.posture,
-		duarte.max_posture,
-		false,
-		false,
-		true
-	)
+	boss_updated.emit("", 0.0, 1.0, 0.0, 1.0, false, false, false)
 	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
 	var horse_hint := " · [H] Cavalo de Guerra pronto!" if hero.has_horse_unlocked else ""
 	var camp_notes: Array = camp_bonuses.get("notes", [])
 	var prep_line := " · %s" % " | ".join(camp_notes) if not camp_notes.is_empty() else ""
 	objective_updated.emit(
-		"BASICO%s: Suba a Colina Vermelha sob flechas ate o reforco (%ds) ou tome o Estandarte!%s" % [diff_tag, int(ceil(reinforce_timer)), horse_hint],
-		"FEITO EXTRAORDINARIO -> CAPITAO (100): Derrote o Capitao Duarte no cume e tome o Estandarte!%s" % prep_line
+		"CONQUISTA%s: Suba tomando os 4 Setores da Colina Vermelha (0/4)!%s" % [diff_tag, horse_hint],
+		"FINAL -> CAPITAO (100): Rompa os 4 Capitaes, derrube Capitao Duarte no cume e tome o Estandarte!%s" % prep_line
 	)
-	alert_triggered.emit("COLINA VERMELHA! Escudos erguidos na subida — Capitao Duarte guarda o Estandarte do Carcara no cume!", Color(1.0, 0.56, 0.22))
+	alert_triggered.emit("ASSALTO A COLINA VERMELHA! Conquiste as Encostas, a Palicada e o Barranco antes do duelo contra Capitao Duarte no cume!", Color(1.0, 0.56, 0.22))
 
 
 func _start_battle_2_1(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
-	# BATALHA 2.1: O DESFILADEIRO DA NEBLINA (Ato II — Bastiao da Serra Negra)
-	var start_pos := Vector3(0.0, 0.0, 22.0)
+	var start_pos := _scaled_pos(Vector3(0.0, 0.0, 26.5))
 	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
 	hero.active_formation = formation_mode
 
 	state = "b21_gorge"
-	reinforce_timer = 138.0 if difficulty_mode == "veterano" else 128.0
 	arrow_timer = 4.4 if difficulty_mode == "veterano" else 5.2
 
-	sergeant = _spawn_unit("sergeant", true, 0, Vector3(-3.0, 0.0, 18.0))
-	sergeant.unit_name = "Sargento Teodoro" if sgt_alive_camp else "Sargento Braga"
-	bento = _spawn_unit("bento", true, 1, Vector3(3.0, 0.0, 18.5))
-	bento.unit_name = "Tenente Bento" if rank_order >= 2 else "Bento"
-	if is_cabo_player:
-		bento.in_cabo_squad = true
-		bento.squad_slot = 0
-		var vet_cnt := 4 if rank_order >= 2 else 3
-		for i in range(vet_cnt):
-			var sv := _spawn_unit("squad_veteran", true, 2 + i, Vector3(-4.2 + float(i) * 2.8, 0.0, 19.8))
-			sv.in_cabo_squad = true
-			sv.squad_slot = 1 + i
-	else:
-		_spawn_unit("ally_shield", true, 2, Vector3(-3.5, 0.0, 19.5))
-		_spawn_unit("ally_shield", true, 3, Vector3(3.5, 0.0, 19.5))
-		_spawn_unit("recruit", true, 4, Vector3(0.0, 0.0, 20.5))
-
-	_spawn_unit("ally_shield", true, 6, Vector3(-6.2, 0.0, 20.2))
-	_spawn_unit("ally_shield", true, 7, Vector3(6.2, 0.0, 20.2))
-	if rank_order >= 3:
-		_spawn_unit("squad_veteran", true, 8, Vector3(-2.0, 0.0, 22.5))
-		_spawn_unit("squad_veteran", true, 9, Vector3(2.0, 0.0, 22.5))
-
-	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_spawn_allied_core(start_pos, sgt_alive_camp, ally_hp_mult, bento_wounded)
 	_apply_pre_battle_plan_positioning(start_pos)
 
-	# Linha 1 de bloqueio pesado (z = 6)
-	_spawn_unit("shield_enemy", false, 0, Vector3(-5.0, 0.0, 6.0))
-	_spawn_unit("shield_enemy", false, 1, Vector3(0.0, 0.0, 6.5))
-	_spawn_unit("shield_enemy", false, 2, Vector3(5.0, 0.0, 6.0))
-	_spawn_unit("elite_knight", false, 3, Vector3(-2.5, 0.0, 4.0))
-	_spawn_unit("heavy_brute", false, 4, Vector3(2.5, 0.0, 4.0))
-
-	# Linha 2 de bloqueio pesado + arqueiros nas rochas (z = -10)
-	_spawn_unit("shield_enemy", false, 5, Vector3(-4.8, 0.0, -9.5))
-	_spawn_unit("shield_enemy", false, 6, Vector3(4.8, 0.0, -9.5))
-	_spawn_unit("elite_knight", false, 7, Vector3(-1.8, 0.0, -10.5))
-	_spawn_unit("elite_knight", false, 8, Vector3(1.8, 0.0, -10.5))
-	_spawn_unit("heavy_brute", false, 9, Vector3(0.0, 0.0, -12.5))
-	_spawn_unit("archer", false, 10, Vector3(-13.5, 0.0, -14.0))
-	_spawn_unit("archer", false, 11, Vector3(13.5, 0.0, -14.0))
-
-	# Portao de Pedra: Marechal Severino + guarda de escudos (z = -24)
-	var severino := _spawn_unit("marechal_severino", false, 20, Vector3(0.0, 0.0, -24.0))
-	active_boss = severino
-	_spawn_unit("shield_enemy", false, 21, Vector3(-4.0, 0.0, -21.5))
-	_spawn_unit("shield_enemy", false, 22, Vector3(4.0, 0.0, -21.5))
-	_spawn_unit("archer", false, 23, Vector3(-8.5, 0.0, -26.5))
-	_spawn_unit("archer", false, 24, Vector3(8.5, 0.0, -26.5))
+	_create_conquest_base("ally_hq", "Entrada do Desfiladeiro", _scaled_pos(Vector3(0.0, 0.0, 31.5)), "ally", 0, "", false)
+	_create_conquest_base("s1", "Muralha Oeste", _scaled_pos(Vector3(-9.5, 0.0, 8.0)), "enemy", 34, "Capitao-Ferro Osorio", false)
+	_create_conquest_base("s2", "Muralha Leste", _scaled_pos(Vector3(9.5, 0.0, 7.5)), "enemy", 34, "Capitao-Ferro Gilberto", false)
+	_create_conquest_base("s3", "Garganta da Neblina", _scaled_pos(Vector3(0.0, 0.0, -9.5)), "enemy", 40, "Capitao-Lobo Evaristo", true)
+	_create_conquest_base("s4", "Torre de Pedra", _scaled_pos(Vector3(10.5, 0.0, -19.5)), "enemy", 36, "Castelao Anselmo", true)
+	_create_hq_base("Portao da Serra Negra", _scaled_pos(Vector3(0.0, 0.0, -28.0)), "marechal_severino", "Marechal Severino")
 
 	audio.battle_active = true
 	audio.play_sfx("fort_horn", -4.0, 0.92)
 	screen_changed.emit("battle")
-	boss_updated.emit(
-		severino.unit_name + " (ESTRATEGISTA FRIO)",
-		severino.hp,
-		severino.max_hp,
-		severino.posture,
-		severino.max_posture,
-		false,
-		false,
-		true
-	)
+	boss_updated.emit("", 0.0, 1.0, 0.0, 1.0, false, false, false)
 	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
 	var camp_notes: Array = camp_bonuses.get("notes", [])
 	var prep_line := " · %s" % " | ".join(camp_notes) if not camp_notes.is_empty() else ""
 	objective_updated.emit(
-		"BASICO%s: Quebre a primeira linha na neblina e sustente a garganta (%ds)" % [diff_tag, int(ceil(reinforce_timer))],
-		"FEITO EXTRAORDINARIO -> MESTRE (1.000): Rompa as 2 muralhas e derrote Marechal Severino mantendo metade do esquadrao!%s" % prep_line
+		"CONQUISTA%s: Rompa os 4 Bastiões da Serra Negra na neblina (0/4)!" % diff_tag,
+		"FINAL -> MESTRE (1.000): Vença os 4 Capitaes de Ferro para abrir o Portao do Marechal Severino!%s" % prep_line
 	)
-	alert_triggered.emit("DESFILADEIRO DA NEBLINA! Duas muralhas de ferro da Serra Negra a frente — quebre os escudos com [E] e [C] Pinca!", Color(0.68, 0.84, 0.94))
+	alert_triggered.emit("DESFILADEIRO DA NEBLINA! Tome as 2 Muralhas, a Garganta e a Torre de Pedra para forcar Marechal Severino a sair!", Color(0.68, 0.84, 0.94))
 
 
 func _start_battle_2_2(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
-	# BATALHA 2.2: O CERCO DA ONCA NA MATA (Ato II — Irmandade da Mata Fechada)
-	var start_pos := Vector3(0.0, 0.0, 21.0)
+	var start_pos := _scaled_pos(Vector3(0.0, 0.0, 26.0))
 	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
 	hero.active_formation = formation_mode
 
 	state = "b22_woods"
 	outposts_total = 3
-	reinforce_timer = 144.0 if difficulty_mode == "veterano" else 132.0
-	arrow_timer = 3.6 if difficulty_mode == "veterano" else 4.4
+	arrow_timer = 4.0 if difficulty_mode == "veterano" else 4.8
 
-	sergeant = _spawn_unit("sergeant", true, 0, Vector3(-2.6, 0.0, 17.5))
-	sergeant.unit_name = "Sargento Teodoro" if sgt_alive_camp else "Sargento Braga"
-	bento = _spawn_unit("bento", true, 1, Vector3(2.8, 0.0, 18.0))
-	bento.unit_name = "Tenente Bento" if rank_order >= 2 else "Bento"
-	if is_cabo_player:
-		bento.in_cabo_squad = true
-		bento.squad_slot = 0
-		var vet_cnt := 4 if rank_order >= 2 else 3
-		for i in range(vet_cnt):
-			var sv := _spawn_unit("squad_veteran", true, 2 + i, Vector3(-4.2 + float(i) * 2.8, 0.0, 19.6))
-			sv.in_cabo_squad = true
-			sv.squad_slot = 1 + i
-	else:
-		_spawn_unit("ally_shield", true, 2, Vector3(-3.6, 0.0, 19.2))
-		_spawn_unit("ally_shield", true, 3, Vector3(3.6, 0.0, 19.2))
-		_spawn_unit("recruit", true, 4, Vector3(0.0, 0.0, 21.5))
-
-	_spawn_unit("ally_shield", true, 6, Vector3(-6.2, 0.0, 20.5))
-	_spawn_unit("ally_shield", true, 7, Vector3(6.2, 0.0, 20.5))
-
-	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_spawn_allied_core(start_pos, sgt_alive_camp, ally_hp_mult, bento_wounded)
 	_apply_pre_battle_plan_positioning(start_pos)
 
-	# 3 Postos de Emboscada nas 3 clareiras da mata
-	_spawn_arrow_wagon("Posto Oeste", Vector3(-22.0, 0.0, -6.0))
-	_spawn_arrow_wagon("Posto Leste", Vector3(22.0, 0.0, -8.0))
-	_spawn_arrow_wagon("Posto Norte", Vector3(0.0, 0.0, -25.0))
+	_spawn_arrow_wagon("Posto Oeste", _scaled_pos(Vector3(-22.0, 0.0, -6.0)))
+	_spawn_arrow_wagon("Posto Leste", _scaled_pos(Vector3(22.0, 0.0, -8.0)))
+	_spawn_arrow_wagon("Posto Norte", _scaled_pos(Vector3(0.0, 0.0, -24.0)))
 
-	# Guarda da trilha central
-	_spawn_unit("scout", false, 0, Vector3(-3.0, 0.0, 4.0))
-	_spawn_unit("scout", false, 1, Vector3(3.0, 0.0, 4.0))
-	_spawn_unit("shield_enemy", false, 2, Vector3(0.0, 0.0, 0.5))
-
-	# Emboscadores ocultos na floresta fechada (revelados ao aproximar ou via [V] Olhar de General!)
-	var woods_amb := [
-		["scout", Vector3(-16.5, 0.0, 1.5)],
-		["heavy_brute", Vector3(-20.0, 0.0, -4.5)],
-		["archer", Vector3(-24.5, 0.0, -10.5)],
-		["scout", Vector3(16.5, 0.0, -1.0)],
-		["heavy_brute", Vector3(20.0, 0.0, -6.5)],
-		["archer", Vector3(24.5, 0.0, -12.5)],
-		["scout", Vector3(-8.0, 0.0, -17.0)],
-		["scout", Vector3(8.0, 0.0, -17.0)],
-		["archer", Vector3(-7.0, 0.0, -28.0)],
-		["archer", Vector3(7.0, 0.0, -28.0)],
-	]
-	for idx in range(woods_amb.size()):
-		var wa: Array = woods_amb[idx]
-		var eu := _spawn_unit(str(wa[0]), false, 3 + idx, wa[1])
-		eu.hidden_in_woods = true
-
-	# Dona Catarina da Mata na clareira norte (0, -25)
-	var catarina := _spawn_unit("dona_catarina", false, 20, Vector3(0.0, 0.0, -25.0))
-	active_boss = catarina
+	_create_conquest_base("ally_hq", "Clareira da Coroa", _scaled_pos(Vector3(0.0, 0.0, 31.0)), "ally", 0, "", false)
+	_create_conquest_base("s1", "Trilha do Atoleiro", _scaled_pos(Vector3(0.0, 0.0, 4.5)), "enemy", 32, "Capitao-Sombra Raimundo", false)
+	_create_conquest_base("s2", "Posto da Onca Oeste", _scaled_pos(Vector3(-21.0, 0.0, -5.5)), "enemy", 36, "Cacador-Chefe Tupi", true)
+	_create_conquest_base("s3", "Posto da Onca Leste", _scaled_pos(Vector3(21.0, 0.0, -7.5)), "enemy", 36, "Cacador-Chefe Jaci", true)
+	_create_conquest_base("s4", "Covil da Floresta", _scaled_pos(Vector3(0.0, 0.0, -22.5)), "enemy", 38, "Guardiao Damiao", true)
+	_create_hq_base("Santuario da Onca", _scaled_pos(Vector3(0.0, 0.0, -33.0)), "dona_catarina", "Dona Catarina da Mata")
 
 	audio.battle_active = true
 	audio.play_sfx("horn", -4.0, 1.08)
 	screen_changed.emit("battle")
-	boss_updated.emit(
-		catarina.unit_name + " (EMBOSCADORA)",
-		catarina.hp,
-		catarina.max_hp,
-		catarina.posture,
-		catarina.max_posture,
-		false,
-		false,
-		true
-	)
+	boss_updated.emit("", 0.0, 1.0, 0.0, 1.0, false, false, false)
 	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
 	var camp_notes: Array = camp_bonuses.get("notes", [])
 	var prep_line := " · %s" % " | ".join(camp_notes) if not camp_notes.is_empty() else ""
 	objective_updated.emit(
-		"BASICO%s: Sobreviva ao cerco na mata fechada (%ds) sob chuva pesada" % [diff_tag, int(ceil(reinforce_timer))],
-		"FEITO EXTRAORDINARIO -> GRANDE GENERAL: Destrua os 3 Postos (0/3) e derrote Dona Catarina!%s" % prep_line
+		"CONQUISTA%s: Tome os 4 Setores da Mata (0/4) e destrua os 3 Postos (0/3)!" % diff_tag,
+		"FINAL -> GRANDE GENERAL: Limpe os 4 Capitaes da Irmandade para atrair Dona Catarina da Mata!%s" % prep_line
 	)
-	alert_triggered.emit("CERCO DA ONCA NA MATA! Use [V] Olhar de General para revelar emboscadores ocultos e os 3 Postos na floresta!", Color(0.42, 0.94, 0.56))
+	alert_triggered.emit("CERCO DA ONCA NA MATA! Conquiste as 4 clareiras, queime os 3 Postos e enfrente Dona Catarina no Santuario Norte!", Color(0.42, 0.94, 0.56))
 
 
 func _start_battle_2_3(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
-	# BATALHA 2.3: A TRAVESSIA DO RIO DOURADO (Ato II Climax vs Confederacao das Aguas!)
-	var start_pos := Vector3(0.0, 0.0, 21.5)
+	var start_pos := _scaled_pos(Vector3(0.0, 0.0, 26.0))
 	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
 	hero.active_formation = formation_mode
 
 	state = "b23_river"
-	reinforce_timer = 158.0 if difficulty_mode == "veterano" else 148.0
-	arrow_timer = 3.6 if difficulty_mode == "veterano" else 4.4
+	outposts_total = 2
+	arrow_timer = 4.0 if difficulty_mode == "veterano" else 4.8
 
-	# Esquadrao e Companhia na margem sul do Rio Dourado
-	bento = _spawn_unit("bento", true, 0, Vector3(2.8, 0.0, 19.0))
-	bento.unit_name = "Tenente Bento" if rank_order >= 2 else "Bento"
-	bento.in_cabo_squad = true
-	bento.squad_slot = 0
-
-	if is_cabo_player:
-		var vet_cnt := 4 if rank_order >= 3 else 3
-		for i in range(vet_cnt):
-			var sv := _spawn_unit("squad_veteran", true, 1 + i, Vector3(-4.2 + float(i) * 2.8, 0.0, 19.5))
-			sv.in_cabo_squad = true
-			sv.squad_slot = 1 + i
-	else:
-		_spawn_unit("ally_shield", true, 2, Vector3(-3.4, 0.0, 19.0))
-		_spawn_unit("ally_shield", true, 3, Vector3(3.4, 0.0, 19.0))
-		_spawn_unit("recruit", true, 4, Vector3(0.0, 0.0, 22.0))
-
-	if sgt_alive_camp:
-		sergeant = _spawn_unit("sergeant", true, 5, Vector3(-3.2, 0.0, 17.5))
-		sergeant.unit_name = "Sargento Teodoro"
-	_spawn_unit("ally_shield", true, 6, Vector3(-7.0, 0.0, 18.8))
-	_spawn_unit("ally_shield", true, 7, Vector3(7.0, 0.0, 18.8))
-
-	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_spawn_allied_core(start_pos, sgt_alive_camp, ally_hp_mult, bento_wounded)
 	_apply_pre_battle_plan_positioning(start_pos)
 
-	# 2 Barcacas de Suprimento da Confederacao nas cabecas dos 2 vaus de pedra (Oeste e Leste)
-	_spawn_arrow_wagon("Barcaca Oeste", Vector3(-17.0, 0.0, -14.5))
-	_spawn_arrow_wagon("Barcaca Leste", Vector3(17.0, 0.0, -14.5))
+	_spawn_arrow_wagon("Barcaca Oeste", _scaled_pos(Vector3(-17.0, 0.0, -15.5)))
+	_spawn_arrow_wagon("Barcaca Leste", _scaled_pos(Vector3(17.0, 0.0, -15.5)))
 
-	# Defensores dos 2 vaus (Lanceiros/Escudeiros das Aguas) + Arqueiros atras da correnteza
-	_spawn_unit("shield_enemy", false, 0, Vector3(-17.0, 0.0, -8.5))
-	_spawn_unit("elite_knight", false, 1, Vector3(-14.5, 0.0, -11.5))
-	_spawn_unit("shield_enemy", false, 2, Vector3(17.0, 0.0, -8.5))
-	_spawn_unit("elite_knight", false, 3, Vector3(14.5, 0.0, -11.5))
-	_spawn_unit("scout", false, 4, Vector3(-6.0, 0.0, -11.0))
-	_spawn_unit("scout", false, 5, Vector3(6.0, 0.0, -11.0))
-	_spawn_unit("heavy_brute", false, 6, Vector3(0.0, 0.0, -15.5))
-
-	_spawn_unit("archer", false, 7, Vector3(-21.5, 0.0, -17.5))
-	_spawn_unit("archer", false, 8, Vector3(-8.5, 0.0, -19.5))
-	_spawn_unit("archer", false, 9, Vector3(8.5, 0.0, -19.5))
-	_spawn_unit("archer", false, 10, Vector3(21.5, 0.0, -17.5))
-
-	# Chefe: Almirante Baltazar das Aguas (Jacare de Ouro) no cais norte!
-	var baltazar := _spawn_unit("baltazar_aguas", false, 20, Vector3(0.0, 0.0, -23.5))
-	active_boss = baltazar
+	_create_conquest_base("ally_hq", "Margem Sul", _scaled_pos(Vector3(0.0, 0.0, 31.0)), "ally", 0, "", false)
+	_create_conquest_base("s1", "Vau de Pedra Oeste", _scaled_pos(Vector3(-17.0, 0.0, -6.5)), "enemy", 36, "Comandante Tadeu", false)
+	_create_conquest_base("s2", "Vau de Pedra Leste", _scaled_pos(Vector3(17.0, 0.0, -6.5)), "enemy", 36, "Comandante Mario", false)
+	_create_conquest_base("s3", "Doca Oeste", _scaled_pos(Vector3(-17.0, 0.0, -19.5)), "enemy", 38, "Capitao-Barcaca Heitor", true)
+	_create_conquest_base("s4", "Doca Leste", _scaled_pos(Vector3(17.0, 0.0, -19.5)), "enemy", 38, "Capitao-Guarda Otavio", true)
+	_create_hq_base("Cais do Jacare de Ouro", _scaled_pos(Vector3(0.0, 0.0, -31.0)), "baltazar_aguas", "Baltazar das Aguas")
 
 	audio.battle_active = true
 	audio.play_sfx("horn", -3.5, 0.94)
 	screen_changed.emit("battle")
-	boss_updated.emit(
-		baltazar.unit_name + " (CALCULISTA)",
-		baltazar.hp,
-		baltazar.max_hp,
-		baltazar.posture,
-		baltazar.max_posture,
-		false,
-		false,
-		true
-	)
+	boss_updated.emit("", 0.0, 1.0, 0.0, 1.0, false, false, false)
 	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
 	var camp_notes: Array = camp_bonuses.get("notes", [])
 	var prep_line := " · %s" % " | ".join(camp_notes) if not camp_notes.is_empty() else ""
 	objective_updated.emit(
-		"BASICO%s: Atravesse o Rio Dourado pelos vaus de pedra e segure a margem (%ds)" % [diff_tag, int(ceil(reinforce_timer))],
-		"FEITO EXTRAORDINARIO -> GRANDE GENERAL: Incendeie as 2 Barcacas (0/2) e derrote Baltazar das Aguas!%s" % prep_line
+		"CONQUISTA%s: Tome os 2 Vaus e as 2 Docas do Rio Dourado (0/4) + 2 Barcacas (0/2)!" % diff_tag,
+		"FINAL -> GRANDE GENERAL: Conquiste toda a margem norte para desafiar o Almirante Baltazar!%s" % prep_line
 	)
-	alert_triggered.emit("TRAVESSIA DO RIO DOURADO! Evite a lama no centro: passe pelos vaus Oeste/Leste, queime as 2 Barcacas e use [G] Foco do Esquadrao!", Color(0.24, 0.90, 0.92))
+	alert_triggered.emit("TRAVESSIA DO RIO DOURADO! Evite a lama central: tome os 2 Vaus e as 2 Docas e queime as Barcacas antes de enfrentar Baltazar!", Color(0.24, 0.90, 0.92))
 
 
 func _start_battle_3_1(bonus_stamina: float, bonus_impetus: float, ally_hp_mult: float, bento_wounded: bool, sgt_alive_camp: bool, camp_bonuses: Dictionary) -> void:
-	# BATALHA 3.1: A BATALHA DA COROA DE FERRO (Ato III — Climax Final vs Imperio da Costa Alta!)
-	var start_pos := Vector3(0.0, 0.0, 22.5)
+	var start_pos := _scaled_pos(Vector3(0.0, 0.0, 27.5))
 	hero.reset_for_battle(start_pos, difficulty_mode, bonus_stamina, bonus_impetus)
 	hero.active_formation = formation_mode
 
 	state = "b31_crown"
-	reinforce_timer = 185.0
-	arrow_timer = 3.8 if difficulty_mode == "veterano" else 4.6
-	b31_wave_timer = 30.0 if difficulty_mode == "veterano" else 38.0
+	arrow_timer = 4.2 if difficulty_mode == "veterano" else 5.0
+	b31_wave_timer = 32.0 if difficulty_mode == "veterano" else 40.0
 
-	# Exercito Aliado da Coroa (11 aliados!): Tenente Bento + 4 Veteranos + 6 Soldados da Companhia
-	bento = _spawn_unit("bento", true, 0, Vector3(2.8, 0.0, 19.5))
-	bento.unit_name = "Tenente Bento"
-	bento.in_cabo_squad = true
-	bento.squad_slot = 0
-
-	for i in range(4):
-		var sv := _spawn_unit("squad_veteran", true, 1 + i, Vector3(-4.8 + float(i) * 3.2, 0.0, 20.0))
-		sv.in_cabo_squad = true
-		sv.squad_slot = 1 + i
-
-	sergeant = _spawn_unit("sergeant", true, 5, Vector3(-3.0, 0.0, 17.5))
-	sergeant.unit_name = "Sargento Teodoro" if sgt_alive_camp else "Capitao Braga"
-	_spawn_unit("ally_shield", true, 6, Vector3(-7.0, 0.0, 18.2))
-	_spawn_unit("ally_shield", true, 7, Vector3(7.0, 0.0, 18.2))
-	_spawn_unit("ally_shield", true, 8, Vector3(-10.0, 0.0, 20.5))
-	_spawn_unit("recruit", true, 9, Vector3(10.0, 0.0, 20.5))
-	_spawn_unit("recruit", true, 10, Vector3(0.0, 0.0, 24.0))
-
-	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+	_spawn_allied_core(start_pos, sgt_alive_camp, ally_hp_mult, bento_wounded, true)
 	_apply_pre_battle_plan_positioning(start_pos)
 
-	# Exercito Imperial da Costa Alta: Vanguarda Pesada + Besteiros do Portao + Dom Henrique a Cavalo!
-	_spawn_unit("shield_enemy", false, 0, Vector3(-5.5, 0.0, 1.5))
-	_spawn_unit("shield_enemy", false, 1, Vector3(0.0, 0.0, 2.0))
-	_spawn_unit("shield_enemy", false, 2, Vector3(5.5, 0.0, 1.5))
-	_spawn_unit("elite_knight", false, 3, Vector3(-3.5, 0.0, -4.5))
-	_spawn_unit("elite_knight", false, 4, Vector3(3.5, 0.0, -4.5))
-	_spawn_unit("heavy_brute", false, 5, Vector3(-9.5, 0.0, -5.0))
-	_spawn_unit("heavy_brute", false, 6, Vector3(9.5, 0.0, -5.0))
-
-	# Besteiros da muralha / portao da Cidadela
-	_spawn_unit("archer", false, 7, Vector3(-14.0, 0.0, -21.0))
-	_spawn_unit("archer", false, 8, Vector3(-7.0, 0.0, -24.5))
-	_spawn_unit("archer", false, 9, Vector3(7.0, 0.0, -24.5))
-	_spawn_unit("archer", false, 10, Vector3(14.0, 0.0, -21.0))
-
-	# Guarda Imperial + Grao-General Dom Henrique (A CAVALO!)
-	var henrique := _spawn_unit("dom_henrique", false, 20, Vector3(0.0, 0.0, -24.0))
-	active_boss = henrique
-	_spawn_unit("elite_knight", false, 21, Vector3(-4.5, 0.0, -20.5))
-	_spawn_unit("elite_knight", false, 22, Vector3(4.5, 0.0, -20.5))
+	# Batalha Final Epica: 5 Setores Imperiais + 5 Capitaes/Paladinos -> Grao-General Dom Henrique so no final!
+	_create_conquest_base("ally_hq", "Acampamento da Coroa", _scaled_pos(Vector3(0.0, 0.0, 33.0)), "ally", 0, "", false)
+	_create_conquest_base("s1", "Vanguarda Imperial", _scaled_pos(Vector3(0.0, 0.0, 6.0)), "enemy", 40, "Capitao-Vanguarda Vitor", false)
+	_create_conquest_base("s2", "Reduto Oeste", _scaled_pos(Vector3(-23.0, 0.0, -4.0)), "enemy", 40, "Paladino Vasco", false)
+	_create_conquest_base("s3", "Reduto do Riacho", _scaled_pos(Vector3(23.0, 0.0, -4.0)), "enemy", 40, "Paladino Estevao", false)
+	_create_conquest_base("s4", "Bateria de Besteiros", _scaled_pos(Vector3(-15.5, 0.0, -21.0)), "enemy", 42, "Comandante-Besteiro Julio", true)
+	_create_conquest_base("s5", "Portao da Cidadela", _scaled_pos(Vector3(14.5, 0.0, -21.0)), "enemy", 44, "Guardiao Afonso", true)
+	_create_hq_base("Trono da Coroa de Ferro", _scaled_pos(Vector3(0.0, 0.0, -32.0)), "dom_henrique", "Grao-General Dom Henrique")
 
 	audio.battle_active = true
 	audio.play_sfx("fort_horn", -2.5, 0.96)
 	camera_shake_requested.emit(0.55)
 	screen_changed.emit("battle")
-	boss_updated.emit(
-		henrique.unit_name + " (COROA DE FERRO)",
-		henrique.hp,
-		henrique.max_hp,
-		henrique.posture,
-		henrique.max_posture,
-		false,
-		false,
-		true
-	)
+	boss_updated.emit("", 0.0, 1.0, 0.0, 1.0, false, false, false)
 	var diff_tag := " [VETERANO]" if difficulty_mode == "veterano" else ""
 	var horse_hint := " · Aperte [H] para montar seu Cavalo de Guerra!" if hero.has_horse_unlocked else ""
 	var camp_notes: Array = camp_bonuses.get("notes", [])
 	var prep_line := " · %s" % " | ".join(camp_notes) if not camp_notes.is_empty() else ""
 	objective_updated.emit(
-		"BATALHA FINAL%s: Rompa a vanguarda da Costa Alta diante da Fortaleza de Pedra!%s" % [diff_tag, horse_hint],
-		"GLORIA SUPREMA: Derrote o Grao-General Dom Henrique a cavalo e unifique o Planalto!%s" % prep_line
+		"BATALHA FINAL%s: Conquiste os 5 Bastiões da Costa Alta (0/5) e derrube seus 5 Paladinos!%s" % [diff_tag, horse_hint],
+		"GLORIA SUPREMA: Tome todos os setores para abrir o Portao da Cidadela e duelar Dom Henrique!%s" % prep_line
 	)
-	alert_triggered.emit("A BATALHA DA COROA DE FERRO! Grao-General Dom Henrique cavalga diante da Fortaleza — FORJA TEU DESTINO!", Color(0.86, 0.54, 1.0))
+	alert_triggered.emit("A BATALHA DA COROA DE FERRO! Conquiste os 5 Setores Imperiais diante da Fortaleza — Dom Henrique so cavalgara quando sua linha cair!", Color(0.86, 0.54, 1.0))
+
+
+func _next_slot() -> int:
+	_unit_slot_seq += 1
+	return _unit_slot_seq
+
+
+func _spawn_allied_core(start_pos: Vector3, sgt_alive_camp: bool, ally_hp_mult: float, bento_wounded: bool, is_final_army := false) -> void:
+	sergeant = _spawn_unit("sergeant", true, 0, start_pos + Vector3(-3.0, 0.0, -3.5))
+	sergeant.unit_name = "Sargento Teodoro" if sgt_alive_camp else ("Capitao Braga" if is_final_army else "Sargento Braga")
+	bento = _spawn_unit("bento", true, 1, start_pos + Vector3(3.0, 0.0, -2.5))
+	bento.unit_name = "Tenente Bento" if (rank_order >= 2 or is_final_army) else "Bento"
+
+	if is_cabo_player or is_final_army:
+		bento.in_cabo_squad = true
+		bento.squad_slot = 0
+		var vet_cnt := 4 if (rank_order >= 2 or is_final_army) else 3
+		for i in range(vet_cnt):
+			var sv := _spawn_unit("squad_veteran", true, 2 + i, start_pos + Vector3(-4.5 + float(i) * 3.0, 0.0, 1.5))
+			sv.in_cabo_squad = true
+			sv.squad_slot = 1 + i
+	else:
+		_spawn_unit("ally_shield", true, 2, start_pos + Vector3(-3.6, 0.0, -1.8))
+		_spawn_unit("ally_shield", true, 3, start_pos + Vector3(3.6, 0.0, -1.8))
+
+	_spawn_unit("ally_shield", true, 6, start_pos + Vector3(-7.0, 0.0, -1.0))
+	_spawn_unit("ally_shield", true, 7, start_pos + Vector3(7.0, 0.0, -1.0))
+	var foot_cnt := 5 if is_final_army else 4
+	for fi in range(foot_cnt):
+		var af := _spawn_unit("ally_footman", true, 8 + fi, start_pos + Vector3(-6.0 + float(fi) * 3.0, 0.0, 3.0))
+		af.march_target_pos = _scaled_pos(Vector3(0.0, 0.0, 0.0))
+
+	_apply_ally_camp_modifiers(ally_hp_mult, bento_wounded)
+
+
+# ==============================================================================
+# SISTEMA DE CONQUISTA TERRITORIAL ESTILO DYNASTY WARRIORS (BASES, ONDAS, CAPITAES)
+# ==============================================================================
+
+func _create_conquest_base(base_id: String, base_name: String, world_pos: Vector3, owner_side: String, garrison_pool: int, captain_name: String, has_archers: bool) -> void:
+	var p := VauTerrain.clamp_to_map(world_pos)
+	var root := Node3D.new()
+	root.position = p
+	add_child(root)
+
+	var is_ally_base := (owner_side == "ally")
+	var cap_info: Dictionary = StoryData.get_capitania("coroa_planalto" if is_ally_base else enemy_faction_id)
+	var base_col: Color = cap_info.get("color", Color(0.20, 0.56, 0.96) if is_ally_base else Color(0.88, 0.24, 0.18))
+
+	# Anel de perimetro de captura no chao (raio 10.5m)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 9.8
+	torus.outer_radius = 10.4
+	torus.rings = 40
+	torus.ring_segments = 8
+	ring.mesh = torus
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.58)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.emission_enabled = true
+	rmat.emission = base_col
+	rmat.emission_energy_multiplier = 1.6
+	ring.material_override = rmat
+	ring.position = Vector3(0.0, 0.18, 0.0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+
+	# Estandarte posicionado na borda da base (deixa o centro 100% livre para o combate/camera!)
+	var banner_holder := Node3D.new()
+	banner_holder.position = Vector3(0.0, 0.0, 7.6 if is_ally_base else -7.6)
+	root.add_child(banner_holder)
+	var banner_m := VisualFactory.build_hill_banner_model("coroa_planalto" if is_ally_base else enemy_faction_id)
+	if banner_m:
+		banner_m.scale = Vector3.ONE * 0.85
+		banner_holder.add_child(banner_m)
+
+	# Estacas/fortificacao visual nos cantos da base
+	var wood_mat := VisualFactory.get_mat("base_post_wood", Color(0.32, 0.20, 0.12), 0.90)
+	for ci in range(4):
+		var ang := float(ci) * (PI * 0.5) + PI * 0.25
+		var post := MeshInstance3D.new()
+		var pc := CylinderMesh.new()
+		pc.top_radius = 0.12
+		pc.bottom_radius = 0.18
+		pc.height = 2.6
+		post.mesh = pc
+		post.material_override = wood_mat
+		post.position = Vector3(cos(ang) * 8.6, 1.3, sin(ang) * 8.6)
+		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(post)
+
+	# Letreiro 3D limpo acima do estandarte na borda da base
+	var lbl := Label3D.new()
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.font_size = 26
+	lbl.outline_size = 5
+	lbl.pixel_size = 0.0076
+	lbl.position = Vector3(0.0, 5.8, 7.6 if is_ally_base else -7.6)
+	lbl.modulate = Color(0.44, 0.86, 1.0) if is_ally_base else Color(1.0, 0.72, 0.36)
+	lbl.text = base_name.to_upper() if is_ally_base else ("%s\nGUARNICAO %d" % [base_name.to_upper(), garrison_pool])
+	root.add_child(lbl)
+
+	# Farol vertical para o Olhar de General [V]
+	var beacon := MeshInstance3D.new()
+	var bcyl := CylinderMesh.new()
+	bcyl.top_radius = 0.18
+	bcyl.bottom_radius = 1.4
+	bcyl.height = 18.0
+	bcyl.radial_segments = 6
+	beacon.mesh = bcyl
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.65)
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.emission_enabled = true
+	bmat.emission = base_col
+	bmat.emission_energy_multiplier = 2.4
+	beacon.material_override = bmat
+	beacon.position = Vector3(0.0, 9.5, 0.0)
+	beacon.visible = false
+	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(beacon)
+
+	var vet_pool: int = int(round(float(garrison_pool) * (1.18 if difficulty_mode == "veterano" else 1.0)))
+	var bdict := {
+		"id": base_id,
+		"name": base_name,
+		"pos": p,
+		"owner": owner_side, # "ally" ou "enemy"
+		"is_main_ally": is_ally_base,
+		"garrison_pool": vet_pool,
+		"garrison_remaining": vet_pool,
+		"spawned_from_pool": 0,
+		"captain_name": captain_name,
+		"captain_spawned": false,
+		"captain_defeated": is_ally_base,
+		"captain_unit": null,
+		"has_archers": has_archers,
+		"capture_progress": 100.0 if is_ally_base else 0.0,
+		"spawn_cd": 0.4,
+		"under_attack_timer": 0.0,
+		"root": root,
+		"ring": ring,
+		"ring_mat": rmat,
+		"banner_holder": banner_holder,
+		"label": lbl,
+		"beacon": beacon,
+		"beacon_mat": bmat,
+	}
+	conquest_bases.append(bdict)
+	if not is_ally_base:
+		bases_total += 1
+		captains_total += 1
+		# Posiciona 3 sentinelas iniciais visiveis em cada setor inimigo
+		_spawn_base_wave(bdict, 3)
+
+
+func _create_hq_base(hq_name: String, world_pos: Vector3, general_role: String, general_display_name: String) -> void:
+	var p := VauTerrain.clamp_to_map(world_pos)
+	final_general_role = general_role
+	final_general_pos = p
+	final_general_label = general_display_name
+	final_general_unlocked = false
+
+	var root := Node3D.new()
+	root.position = p
+	add_child(root)
+
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 11.4
+	torus.outer_radius = 12.2
+	torus.rings = 44
+	torus.ring_segments = 8
+	ring.mesh = torus
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(0.62, 0.22, 0.78, 0.65)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.emission_enabled = true
+	rmat.emission = Color(0.74, 0.28, 0.92)
+	rmat.emission_energy_multiplier = 2.0
+	ring.material_override = rmat
+	ring.position = Vector3(0.0, 0.22, 0.0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+
+	var banner_m := VisualFactory.build_hill_banner_model(enemy_faction_id)
+	if banner_m:
+		banner_m.scale = Vector3.ONE * 1.05
+		banner_m.position = Vector3(0.0, 0.0, -9.4)
+		root.add_child(banner_m)
+
+	var lbl := Label3D.new()
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.font_size = 28
+	lbl.outline_size = 6
+	lbl.pixel_size = 0.0080
+	lbl.position = Vector3(0.0, 6.8, -9.4)
+	lbl.modulate = Color(0.92, 0.66, 1.0)
+	lbl.text = "%s\n[QG SELADO · CONQUISTE OS SETORES]" % hq_name.to_upper()
+	root.add_child(lbl)
+
+	hq_base = {
+		"name": hq_name,
+		"pos": p,
+		"root": root,
+		"ring_mat": rmat,
+		"label": lbl,
+		"unlocked": false,
+	}
+
+
+func _count_enemies_for_base(base_id: String) -> int:
+	var n := 0
+	for e in enemies:
+		if is_instance_valid(e) and e.alive and e.home_base_id == base_id and not e.is_sector_captain and not e.is_boss_role():
+			n += 1
+	return n
+
+
+func _count_alive_enemies_total() -> int:
+	var n := 0
+	for e in enemies:
+		if is_instance_valid(e) and e.alive:
+			n += 1
+	return n
+
+
+func get_total_enemy_reserves() -> int:
+	var total := _count_alive_enemies_total()
+	for cb in conquest_bases:
+		if str(cb["owner"]) == "enemy":
+			var unspawned := maxi(0, int(cb["garrison_pool"]) - int(cb["spawned_from_pool"]))
+			total += unspawned
+	return total
+
+
+func _spawn_base_wave(cb: Dictionary, count: int) -> int:
+	var spawned := 0
+	var bpos: Vector3 = cb["pos"]
+	var bid: String = str(cb["id"])
+	var has_arch: bool = bool(cb.get("has_archers", false))
+	var pool: int = int(cb["garrison_pool"])
+	var used: int = int(cb["spawned_from_pool"])
+	var is_late_act := battle_id in ["2.1", "2.2", "2.3", "3.1"]
+
+	for i in range(count):
+		if used >= pool:
+			break
+		if _count_alive_enemies_total() >= MAX_ACTIVE_ENEMIES:
+			break
+		var ang := randf_range(0.0, TAU)
+		var rad := randf_range(2.8, 9.2)
+		var sp := bpos + Vector3(cos(ang) * rad, 0.0, sin(ang) * rad)
+		var roll := randf()
+		var role_pick := "footman"
+		if has_arch and i == count - 1 and roll < 0.34:
+			role_pick = "archer"
+		elif roll < 0.56:
+			role_pick = "footman"
+		elif roll < 0.74:
+			role_pick = "scout"
+		elif roll < 0.90:
+			role_pick = "shield_enemy"
+		else:
+			role_pick = ("elite_knight" if randf() < 0.55 else "heavy_brute") if is_late_act else "shield_enemy"
+
+		var u := _spawn_unit(role_pick, false, _next_slot(), sp)
+		u.home_base_id = bid
+		u.home_base_pos = bpos
+		if battle_id in ["1.2", "2.2"] and role_pick in ["scout", "archer"] and hero.global_position.distance_to(sp) > 22.0:
+			u.hidden_in_woods = true
+		used += 1
+		spawned += 1
+
+	cb["spawned_from_pool"] = used
+	return spawned
+
+
+func _spawn_sector_captain(cb: Dictionary) -> void:
+	if bool(cb["captain_spawned"]) or bool(cb["captain_defeated"]):
+		return
+	cb["captain_spawned"] = true
+	var bpos: Vector3 = cb["pos"]
+	var cap_name: String = str(cb["captain_name"])
+	var cap := _spawn_unit("sector_captain", false, _next_slot(), bpos + Vector3(0.0, 0.0, 2.2))
+	cap.unit_name = cap_name
+	cap.home_base_id = str(cb["id"])
+	cap.home_base_pos = bpos
+	# Escala moderada de vida dos Capitaes do Ato I ao Ato III (sem virar esponja!)
+	var act_mult := 1.0 if battle_id in ["1.1", "1.2", "1.3"] else (1.16 if battle_id in ["2.1", "2.2", "2.3"] else 1.28)
+	cap.max_hp = round(cap.max_hp * act_mult)
+	cap.hp = cap.max_hp
+	cb["captain_unit"] = cap
+
+	audio.play_sfx("horn", -3.8, 1.04)
+	camera_shake_requested.emit(0.35)
+	_spawn_burst(cap.global_position + Vector3(0.0, 1.4, 0.0), Color(1.0, 0.64, 0.18), 3.6)
+	_spawn_float_text(cap.global_position + Vector3(0.0, 3.6, 0.0), "%s!" % cap_name.to_upper(), Color(1.0, 0.78, 0.24), 1.32)
+	alert_triggered.emit("OFICIAL EM CAMPO! %s saiu para defender %s — trave mira [Q] para duelo ou use [G] Foco!" % [cap_name.to_upper(), str(cb["name"]).to_upper()], Color(1.0, 0.74, 0.24))
+
+
+func _capture_conquest_base(cb: Dictionary) -> void:
+	if str(cb["owner"]) == "ally":
+		return
+	cb["owner"] = "ally"
+	cb["capture_progress"] = 100.0
+	cb["garrison_remaining"] = 0
+	bases_captured += 1
+
+	# Troca visual do estandarte e do anel para Coroa do Planalto (Azul-Ouro)
+	var bholder: Node3D = cb["banner_holder"]
+	if is_instance_valid(bholder):
+		for ch in bholder.get_children():
+			ch.queue_free()
+		var ally_flag := VisualFactory.build_hill_banner_model("coroa_planalto")
+		if ally_flag:
+			ally_flag.scale = Vector3.ONE * 0.85
+			bholder.add_child(ally_flag)
+	var rmat: StandardMaterial3D = cb["ring_mat"]
+	if rmat:
+		rmat.albedo_color = Color(0.22, 0.62, 1.0, 0.62)
+		rmat.emission = Color(0.26, 0.72, 1.0)
+	var bmat: StandardMaterial3D = cb["beacon_mat"]
+	if bmat:
+		bmat.albedo_color = Color(0.26, 0.74, 1.0, 0.65)
+		bmat.emission = Color(0.26, 0.74, 1.0)
+	var lbl: Label3D = cb["label"]
+	if is_instance_valid(lbl):
+		lbl.text = "%s\n[COROA DO PLANALTO ✓]" % str(cb["name"]).to_upper()
+		lbl.modulate = Color(0.45, 0.90, 1.0)
+
+	# Recompensa imediata estilo Dynasty Warriors (mantem batalhas de 15-25 min prazerosas e justas!)
+	var heal_amt: float = round(hero.max_hp * 0.30)
+	if hero.alive:
+		hero.hp = minf(hero.max_hp, hero.hp + heal_amt)
+		hero.add_impetus(35.0)
+	morale = clampf(morale + 15.0, 0.0, 100.0)
+	var extra_med_note := ""
+	if bases_captured % 2 == 0 and medic_charges < medic_max_charges:
+		medic_charges += 1
+		extra_med_note = " · +1 Carga Medica!"
+
+	# Reforco aliado saindo da base recem-conquistada marchando para o proximo setor inimigo!
+	_spawn_allied_reinforcement_from(cb["pos"], 3)
+
+	audio.play_sfx("morale", -2.2)
+	camera_shake_requested.emit(0.55)
+	_spawn_burst(Vector3(cb["pos"]) + Vector3(0.0, 1.5, 0.0), Color(0.30, 0.80, 1.0), 5.2)
+	_spawn_float_text(Vector3(cb["pos"]) + Vector3(0.0, 4.4, 0.0), "%s CONQUISTADO!" % str(cb["name"]).to_upper(), Color(0.42, 0.94, 1.0), 1.45)
+	alert_triggered.emit("SETOR CONQUISTADO (%d/%d): %s agora e da Coroa! (+%d Vida · +35 Impeto · Reforcos Aliados avancam!%s)" % [
+		bases_captured, bases_total, str(cb["name"]).to_upper(), int(heal_amt), extra_med_note
+	], Color(0.40, 0.92, 1.0))
+
+	# Atualiza fase da batalha (1 -> 2 na metade dos setores; 3 quando todos caem!)
+	if bases_captured >= int(ceil(float(bases_total) * 0.5)) and conquest_phase < 2:
+		conquest_phase = 2
+	_check_unlock_final_general()
+
+
+func _find_next_enemy_base_pos(from_pos: Vector3) -> Vector3:
+	var best_p := final_general_pos
+	var best_d := 999999.0
+	for cb in conquest_bases:
+		if str(cb["owner"]) == "enemy":
+			var d := from_pos.distance_to(Vector3(cb["pos"]))
+			if d < best_d:
+				best_d = d
+				best_p = Vector3(cb["pos"])
+	return best_p
+
+
+func _spawn_allied_reinforcement_from(origin: Vector3, count: int) -> void:
+	var target_p := _find_next_enemy_base_pos(origin)
+	for i in range(count):
+		if _count_alive_allies() >= MAX_ACTIVE_ALLIES:
+			break
+		var ang := randf_range(0.0, TAU)
+		var sp := origin + Vector3(cos(ang) * 4.5, 0.0, sin(ang) * 4.5)
+		var r := "ally_shield" if (i == 0 and randf() < 0.45) else "ally_footman"
+		var a := _spawn_unit(r, true, _next_slot(), sp)
+		a.march_target_pos = target_p
+
+
+func _trigger_counter_attack() -> void:
+	var enemy_bases: Array[Dictionary] = []
+	var ally_bases: Array[Dictionary] = []
+	for cb in conquest_bases:
+		if str(cb["owner"]) == "enemy":
+			enemy_bases.append(cb)
+		else:
+			ally_bases.append(cb)
+	if enemy_bases.is_empty() or ally_bases.is_empty():
+		return
+	var src: Dictionary = enemy_bases[randi() % enemy_bases.size()]
+	var dst: Dictionary = ally_bases[randi() % ally_bases.size()]
+	var dst_pos: Vector3 = dst["pos"]
+	dst["under_attack_timer"] = 22.0
+
+	var raid_cnt := 4 if battle_id in ["1.1", "1.2", "1.3"] else 5
+	var sent := 0
+	for i in range(raid_cnt):
+		if _count_alive_enemies_total() >= MAX_ACTIVE_ENEMIES:
+			break
+		var sp := Vector3(src["pos"]) + Vector3(randf_range(-5.0, 5.0), 0.0, randf_range(-4.0, 4.0))
+		var r := "scout" if i < 2 else ("footman" if i < 4 else "shield_enemy")
+		var u := _spawn_unit(r, false, _next_slot(), sp)
+		u.raid_target_pos = dst_pos
+		sent += 1
+
+	if sent > 0:
+		audio.play_sfx("horn", -4.2, 1.18)
+		alert_triggered.emit("CONTRA-ATAQUE INIMIGO! Tropas de %s marcham contra %s!" % [str(src["name"]).to_upper(), str(dst["name"]).to_upper()], Color(1.0, 0.52, 0.22))
+
+
+func _check_unlock_final_general() -> void:
+	if final_general_unlocked or final_general_role.is_empty():
+		return
+	if bases_captured < bases_total:
+		return
+	if outposts_total > 0 and wagons_burned < outposts_total:
+		alert_triggered.emit("TODOS OS SETORES TOMADOS! Falta destruir os alvos restantes (%d/%d) para abrir o QG de %s!" % [wagons_burned, outposts_total, final_general_label.to_upper()], Color(1.0, 0.80, 0.26))
+		return
+	_unlock_final_general()
+
+
+func force_unlock_final_general() -> void:
+	# Auxiliar para --autotest validar a transicao para o General Final sem esperar 15 minutos
+	for cb in conquest_bases:
+		if str(cb["owner"]) == "enemy":
+			cb["captain_defeated"] = true
+			_capture_conquest_base(cb)
+	for w in arrow_wagons:
+		if not bool(w["burned"]):
+			_damage_wagon(w, 99999.0, false)
+	if not final_general_unlocked:
+		_unlock_final_general()
+
+
+func _unlock_final_general() -> void:
+	if final_general_unlocked or final_general_role.is_empty():
+		return
+	final_general_unlocked = true
+	conquest_phase = 3
+
+	if not hq_base.is_empty():
+		hq_base["unlocked"] = true
+		var rmat: StandardMaterial3D = hq_base.get("ring_mat", null)
+		if rmat:
+			rmat.albedo_color = Color(1.0, 0.24, 0.16, 0.82)
+			rmat.emission = Color(1.0, 0.52, 0.14)
+			rmat.emission_energy_multiplier = 3.2
+		var lbl: Label3D = hq_base.get("label", null)
+		if is_instance_valid(lbl):
+			lbl.text = "%s\n[%s EM CAMPO!]" % [str(hq_base["name"]).to_upper(), final_general_label.to_upper()]
+			lbl.modulate = Color(1.0, 0.84, 0.28)
+
+	# Invoca o General Principal + sua Guarda Pessoal no QG Norte!
+	var boss := _spawn_unit(final_general_role, false, 20, final_general_pos)
+	active_boss = boss
+	if final_general_role == "alferes":
+		alferes = boss
+		state = "phase2_ambush"
+	elif final_general_role == "captain_strategist":
+		captain_valerio = boss
+
+	var guard_role := "elite_knight" if battle_id in ["2.1", "2.2", "2.3", "3.1"] else "shield_enemy"
+	_spawn_unit(guard_role, false, _next_slot(), final_general_pos + Vector3(-4.8, 0.0, 4.2))
+	_spawn_unit(guard_role, false, _next_slot(), final_general_pos + Vector3(4.8, 0.0, 4.2))
+	_spawn_unit("footman", false, _next_slot(), final_general_pos + Vector3(-2.5, 0.0, 6.2))
+	_spawn_unit("footman", false, _next_slot(), final_general_pos + Vector3(2.5, 0.0, 6.2))
+
+	# Todos os soldados aliados avancam para o ataque final!
+	for a in allies:
+		if is_instance_valid(a) and a.alive and a.role in ["ally_footman", "recruit", "ally_shield"]:
+			a.march_target_pos = final_general_pos
+
+	audio.play_sfx("fort_horn", -2.0, 0.90)
+	camera_shake_requested.emit(0.85)
+	_spawn_burst(final_general_pos + Vector3(0.0, 1.8, 0.0), Color(1.0, 0.78, 0.20), 6.2)
+	alert_triggered.emit("PORTAO DO QG ABERTO! %s MARCHA PARA O CONFRONTO FINAL! AVANCE PARA O NORTE!" % boss.unit_name.to_upper(), Color(1.0, 0.84, 0.26))
+	if not boss_intro_played:
+		boss_intro_played = true
+		boss_intro_requested.emit(boss)
+
+
+func _step_conquest_system(delta: float) -> void:
+	if conquest_bases.is_empty():
+		return
+
+	# Atualiza combo Musou
+	if combo_timer > 0.0:
+		combo_timer -= delta
+		if combo_timer <= 0.0:
+			combo_hits = 0
+
+	# Cura suave em bases aliadas conquistadas (como potes/bases no Dynasty Warriors!)
+	if hero.alive and hero.hp < hero.max_hp:
+		for cb in conquest_bases:
+			if str(cb["owner"]) == "ally" and hero.global_position.distance_to(Vector3(cb["pos"])) <= 10.5:
+				hero.hp = minf(hero.max_hp, hero.hp + 9.0 * delta)
+				break
+
+	# Reforcos aliados periodicos saindo da base aliada mais avancada
+	ally_wave_timer -= delta
+	if ally_wave_timer <= 0.0:
+		ally_wave_timer = 24.0
+		var front_ally_pos := Vector3.ZERO
+		var best_z := 99999.0
+		for cb in conquest_bases:
+			if str(cb["owner"]) == "ally":
+				var p: Vector3 = cb["pos"]
+				if p.z < best_z:
+					best_z = p.z
+					front_ally_pos = p
+		if best_z < 99990.0:
+			_spawn_allied_reinforcement_from(front_ally_pos, 2)
+
+	# Contra-Ataque inimigo periodico enquanto houver setores inimigos ativos
+	if not final_general_unlocked and not duel_active:
+		counter_attack_timer -= delta
+		if counter_attack_timer <= 0.0:
+			counter_attack_timer = 64.0 if difficulty_mode == "veterano" else 76.0
+			_trigger_counter_attack()
+
+	# Passo de cada Base / Setor
+	for cb in conquest_bases:
+		var beacon: MeshInstance3D = cb.get("beacon", null)
+		if is_instance_valid(beacon):
+			beacon.visible = tactical_eye_active
+			if beacon.visible:
+				beacon.rotation.y += delta * 2.4
+
+		if float(cb["under_attack_timer"]) > 0.0:
+			cb["under_attack_timer"] = maxf(0.0, float(cb["under_attack_timer"]) - delta)
+
+		if str(cb["owner"]) == "ally":
+			continue
+
+		var bpos: Vector3 = cb["pos"]
+		var bid: String = str(cb["id"])
+		var d_hero := hero.global_position.distance_to(bpos) if hero.alive else 999.0
+
+		# Conta aliados perto da base (heroi + tropas aliadas)
+		var allies_in_ring := 0
+		if hero.alive and d_hero <= 11.2:
+			allies_in_ring += 2
+		for a in allies:
+			if is_instance_valid(a) and a.alive and a.global_position.distance_to(bpos) <= 12.0:
+				allies_in_ring += 1
+
+		var active_def := _count_enemies_for_base(bid)
+		var unspawned := maxi(0, int(cb["garrison_pool"]) - int(cb["spawned_from_pool"]))
+
+		# Ondas de soldados saem continuamente quando o jogador ou aliados atacam o setor!
+		cb["spawn_cd"] = maxf(0.0, float(cb["spawn_cd"]) - delta)
+		var engage_active := (d_hero <= 46.0) or (allies_in_ring > 0)
+		var desired_active := 9 if d_hero <= 32.0 else (6 if engage_active else 3)
+		if engage_active and unspawned > 0 and active_def < desired_active and float(cb["spawn_cd"]) <= 0.0:
+			var batch := mini(4, desired_active - active_def)
+			_spawn_base_wave(cb, batch)
+			cb["spawn_cd"] = 4.2 if difficulty_mode == "veterano" else 5.2
+
+		# Gatilho do Capitao do Setor: quando guarnicao cai abaixo de 62% OU heroi entra no setor!
+		var pool_i := maxi(1, int(cb["garrison_pool"]))
+		var rem_i := int(cb["garrison_remaining"])
+		if not bool(cb["captain_spawned"]) and (d_hero <= 14.5 or float(rem_i) <= float(pool_i) * 0.62):
+			_spawn_sector_captain(cb)
+
+		# Captura ativa dentro do perimetro apos derrubar o Capitao do Setor!
+		var cap_dead := bool(cb["captain_defeated"])
+		if cap_dead:
+			if allies_in_ring > 0:
+				var rate := 22.0 if active_def <= 2 else 10.5
+				cb["capture_progress"] = minf(100.0, float(cb["capture_progress"]) + rate * delta)
+			if (rem_i <= 0 and active_def <= 1) or float(cb["capture_progress"]) >= 100.0:
+				_capture_conquest_base(cb)
+				continue
+
+		# Atualiza letreiro 3D do setor
+		var lbl: Label3D = cb.get("label", null)
+		if is_instance_valid(lbl):
+			var cap_tag := "CAPITAO EM CAMPO!" if (bool(cb["captain_spawned"]) and not cap_dead) else ("CAPTURANDO %d%%" % int(round(float(cb["capture_progress"]))) if cap_dead else "GUARNICAO %d" % rem_i)
+			lbl.text = "%s\n%s" % [str(cb["name"]).to_upper(), cap_tag]
+			lbl.modulate = Color(1.0, 0.86, 0.28) if (bool(cb["captain_spawned"]) and not cap_dead) else (Color(0.46, 0.96, 0.62) if cap_dead else Color(1.0, 0.66, 0.36))
 
 
 func _apply_ally_camp_modifiers(ally_hp_mult: float, bento_wounded: bool) -> void:
@@ -1313,7 +1616,7 @@ func find_lock_target(cam_forward: Vector3, current: VauUnit = null) -> VauUnit:
 		if d > 24.0:
 			continue
 		var dot := cam_forward.dot(diff.normalized()) if d > 0.1 else 1.0
-		var boss_bonus := -6.5 if e.is_boss_role() else 0.0
+		var boss_bonus := -6.5 if e.is_boss_role() else (-4.5 if e.is_sector_captain else 0.0)
 		var score := d - dot * 5.0 + boss_bonus
 		if score < best_score:
 			best_score = score
@@ -1351,6 +1654,9 @@ func step_fx_only(delta: float, step_dying_boss := false) -> void:
 
 func trigger_phase2_ambush() -> void:
 	if state != "phase1_march":
+		return
+	if not final_general_unlocked:
+		_unlock_final_general()
 		return
 	state = "phase2_ambush"
 
@@ -1806,21 +2112,21 @@ func step_battle(delta: float, lock_target: VauUnit = null, real_delta := -1.0) 
 			boss_intro_requested.emit(active_boss)
 			return
 
-	# Gatilhos de Circulo de Duelo por batalha
-	if state == "phase2_ambush" and alferes and alferes.alive:
+	# Gatilhos de Circulo de Duelo por batalha (so disparam quando o General Final ja entrou em campo!)
+	if final_general_unlocked and state == "phase2_ambush" and alferes and alferes.alive:
 		if not duel_active and hero.global_position.distance_to(alferes.global_position) <= 13.5:
 			_activate_duel_circle_for(alferes, "ALFERES GASPAR: 'ABRAM A RODA! QUERO VER SE ESSE RECRUTA AGUENTA MINHA ALABARDA!' ([Q] Trava Mira)")
 		elif duel_active and not duel_interrupted and alferes.hp <= alferes.max_hp * 0.50:
 			_trigger_duel_interruption()
-	elif state == "b13_hill" and active_boss and active_boss.alive:
-		if not duel_active and (hero.global_position.z < -16.0 or hero.global_position.distance_to(active_boss.global_position) <= 13.5):
+	elif final_general_unlocked and state == "b13_hill" and active_boss and active_boss.alive:
+		if not duel_active and hero.global_position.distance_to(active_boss.global_position) <= 14.0:
 			_activate_duel_circle_for(active_boss, "CAPITAO DUARTE: 'CHEGOU AO CUME! ABRAM A RODA — O ESTANDARTE DA COLINA SE DECIDE NO ACO!'", 11.2)
 		elif duel_active and not duel_interrupted and active_boss.hp <= active_boss.max_hp * 0.50:
 			_trigger_duel_interruption()
-	elif state == "b22_woods" and active_boss and active_boss.alive and not active_boss.catarina_ambush_triggered:
+	elif final_general_unlocked and state == "b22_woods" and active_boss and active_boss.alive and not active_boss.catarina_ambush_triggered:
 		if not duel_active and hero.global_position.distance_to(active_boss.global_position) <= 14.0:
 			_activate_duel_circle_for(active_boss, "DONA CATARINA: 'VENHA CRUZAR LAMINA COMIGO NA CHUVA, COMANDANTE... SEM NINGUEM ATRAPALHANDO!'", 11.0)
-	elif state == "b31_crown" and active_boss and active_boss.alive:
+	elif final_general_unlocked and state == "b31_crown" and active_boss and active_boss.alive:
 		if not duel_active and hero.global_position.distance_to(active_boss.global_position) <= 16.5:
 			_activate_duel_circle_for(active_boss, "GRAO-GENERAL DOM HENRIQUE: 'ABRAM A PLANICIE! SO HA ESPACO PARA UM GRANDE GENERAL SOB ESTE CEU!'", 13.5)
 		elif duel_active and not duel_interrupted and active_boss.hp <= active_boss.max_hp * 0.48:
@@ -1861,6 +2167,7 @@ func step_battle(delta: float, lock_target: VauUnit = null, real_delta := -1.0) 
 				e_ctx["interceptor"] = null
 			e.step_ai(delta, allies, enemies, hero, valid_sergeant, anchor_def, e_ctx, formation_ctx)
 
+	_step_conquest_system(delta)
 	_step_wagons(delta)
 	_step_hill_flag(delta)
 	_step_volleys(delta)
@@ -1888,174 +2195,94 @@ func step_battle(delta: float, lock_target: VauUnit = null, real_delta := -1.0) 
 			if (archers_alive >= 2 or intact_wagons >= 2) and (is_vet or state != "phase1_march"):
 				_spawn_arrow_volley(true)
 
-	# Bonus de Cabo na 1.1: silenciar os 3 arqueiros da chapada!
-	if battle_id == "1.1" and is_cabo_player and not b11_archers_cleared_bonus and archers_alive == 0:
-		b11_archers_cleared_bonus = true
-		morale = clampf(morale + 15.0, 0.0, 100.0)
-		audio.play_sfx("morale", -3.0)
-		alert_triggered.emit("OBJETIVO DE CABO CONCLUIDO! Arqueiros da chapada silenciados (+20 Fama extra)!", Color(0.98, 0.86, 0.34))
+	# Bonus de Cabo na 1.1: conquistar o setor da Chapada dos Arqueiros (s3)!
+	if battle_id == "1.1" and is_cabo_player and not b11_archers_cleared_bonus:
+		for cb_check in conquest_bases:
+			if str(cb_check["id"]) == "s3" and str(cb_check["owner"]) == "ally":
+				b11_archers_cleared_bonus = true
+				morale = clampf(morale + 15.0, 0.0, 100.0)
+				audio.play_sfx("morale", -3.0)
+				alert_triggered.emit("OBJETIVO DE CABO CONCLUIDO! Chapada dos Arqueiros tomada (+20 Fama extra)!", Color(0.98, 0.86, 0.34))
+				break
 
 	_step_battle_state_machine(delta, archers_alive)
 	_emit_stats(lock_target)
 
 
-func _step_battle_state_machine(delta: float, archers_alive: int) -> void:
-	match state:
-		"phase1_march":
-			phase1_timer += delta
-			var melee_left := _count_non_archers(enemies)
-			if not phase1_flank_sent and (melee_left <= 5 or phase1_timer >= 16.0):
-				_spawn_phase1_flank_wave()
-			if (phase1_flank_sent and melee_left <= 2) or phase1_timer >= 46.0:
-				trigger_phase2_ambush()
+func _step_battle_state_machine(delta: float, _archers_alive: int) -> void:
+	var sec_str := "Setores %d/%d · Capitaes %d/%d · K.O. %d" % [bases_captured, bases_total, captains_defeated, captains_total, kills]
+	var cur_boss: VauUnit = active_boss if is_instance_valid(active_boss) else null
 
-		"phase2_ambush":
-			reinforce_timer -= delta
-			if not duel_active:
-				phase2_wave_timer -= delta
-				if phase2_wave_timer <= 0.0 and _count_non_archers(enemies) < 10:
-					phase2_wave_timer = 26.0 if difficulty_mode == "veterano" else 32.0
-					_spawn_unit("scout", false, 35, Vector3(-14.0, 0.0, -19.0))
-					_spawn_unit("scout", false, 36, Vector3(14.0, 0.0, -19.0))
-					audio.play_sfx("horn", -5.5, 1.18)
-					alert_triggered.emit("PRESSAO DO SERTAO! Novos batedores cruzando o norte — avance contra Gaspar!", Color(1.0, 0.52, 0.22))
-			var any_panicked := _count_panicked() > 0
-			var sgt_alive_now := sergeant != null and is_instance_valid(sergeant) and sergeant.alive
-			var feat_line := ""
-			if any_panicked:
-				feat_line = "FEITO EXTRAORDINARIO: Reagrupe o pelotao em panico [R] e venca o DUELO contra Gaspar!"
-			elif is_cabo_player:
-				var arch_tag := "Arqueiros OK (+20 Fama)!" if b11_archers_cleared_bonus else "Arqueiros restantes: %d" % archers_alive
-				feat_line = "COMANDO DE CABO: %s · Venca o Duelo contra Gaspar!" % arch_tag
-			elif sgt_alive_now:
-				feat_line = "FEITO EXTRAORDINARIO: Sargento Teodoro resistindo! Venca o DUELO contra Gaspar (+15 Fama se salvar Teodoro)!"
+	match state:
+		"phase1_march", "phase2_ambush":
+			if final_general_unlocked:
+				var any_panicked := _count_panicked() > 0
+				var feat_line := "FASE FINAL: Reagrupe o pelotao [R] e derrote Alferes Gaspar!" if any_panicked else "FASE FINAL: Derrote o Alferes Gaspar no Duelo para selar a vitoria do Vau Seco!"
+				objective_updated.emit("QG NORTE ABERTO! %s" % sec_str, feat_line)
+				_emit_boss_bar(cur_boss, cur_boss.unit_name if cur_boss != null else "", duel_active)
 			else:
-				feat_line = "FEITO EXTRAORDINARIO: Pelotao sob seu comando! Venca o DUELO contra o Alferes Gaspar -> CABO (5)!"
-			objective_updated.emit(
-				"BASICO: Segure a margem ate o reforco (%ds) -> Vitoria sem promocao" % maxi(0, int(ceil(reinforce_timer))),
-				feat_line
-			)
-			var cur_alf: VauUnit = alferes if is_instance_valid(alferes) else null
-			_emit_boss_bar(cur_alf, cur_alf.unit_name if cur_alf != null else "", duel_active)
-			if reinforce_timer <= 0.0 and not gaspar_defeated:
-				_finish_battle("basic_victory")
+				objective_updated.emit("FASE %d: Conquiste os Setores do Vau Seco (%s)" % [conquest_phase, sec_str], "Tome todos os 3 setores e derrube seus Capitaes para atrair Alferes Gaspar!")
+				_emit_boss_bar(null, "", false)
 
 		"b12_ambush":
-			reinforce_timer -= delta
-			if not b12_reinforce_sent and wagons_burned >= 1:
-				b12_reinforce_sent = true
-				var w1 := _spawn_unit("scout", false, 32, Vector3(-13.5, 0.0, -14.0))
-				var w2 := _spawn_unit("scout", false, 33, Vector3(13.5, 0.0, -14.0))
-				w1.hidden_in_woods = false
-				w2.hidden_in_woods = false
-				audio.play_sfx("horn", -4.5, 1.08)
-				alert_triggered.emit("CARROCA EM CHAMAS! Capitao Valerio mandou batedores fecharem a clareira!", Color(1.0, 0.62, 0.22))
-
-			var sq_alive := get_cabo_squad_alive_count()
-			if is_cabo_player:
-				var bas_txt := "OBRIGACAO DE CABO: Queimar Carrocas (%d/2) · Esquadrao vivo: %d/4" % [wagons_burned, sq_alive]
-				if wagons_burned >= 2:
-					bas_txt = "CARROCAS DESTRUIDAS (2/2)! Avance contra o Capitao Valerio no bloqueio norte!"
-				var feat_txt := "FEITO DE CABO: Derrube o Capitao Valerio (recusa duelo) com 2+ homens do Esquadrao vivos! (Use [C] Pinca!)"
-				objective_updated.emit(bas_txt, feat_txt)
+			if final_general_unlocked:
+				objective_updated.emit("QG NORTE ABERTO! %s · Carrocas %d/2" % [sec_str, wagons_burned], "FASE FINAL: Derrube o Capitao Valerio no Posto de Comando Norte!")
+				_emit_boss_bar(cur_boss, (cur_boss.unit_name + " (ESTRATEGISTA)") if cur_boss != null else "", false)
 			else:
-				var s_name := sergeant.unit_name if (sergeant and is_instance_valid(sergeant)) else "Sargento"
-				objective_updated.emit(
-					"BASICO (RECRUTA): Sobreviva a emboscada na Trilha (%ds) sob %s -> Mantem Recruta" % [maxi(0, int(ceil(reinforce_timer))), s_name],
-					"FEITO EXTRAORDINARIO -> CABO: Queime as 2 Carrocas (%d/2) e derrube o Capitao Valerio!" % wagons_burned
-				)
-				if reinforce_timer <= 0.0 and not valerio_defeated:
-					_finish_battle("basic_victory")
-			var cur_val: VauUnit = captain_valerio if is_instance_valid(captain_valerio) else null
-			_emit_boss_bar(cur_val, (cur_val.unit_name + " (ESTRATEGISTA)") if cur_val != null else "", false)
+				objective_updated.emit("FASE %d: %s · Carrocas %d/2" % [conquest_phase, sec_str, wagons_burned], "Tome as 3 bases e queime as 2 Carrocas na mata para abrir o QG do Capitao Valerio!")
+				_emit_boss_bar(null, "", false)
 
 		"b13_hill":
-			reinforce_timer -= delta
 			var flag_tag := "ESTANDARTE TOMADO!" if hill_flag_captured else "Estandarte no cume (Norte)"
-			var duarte_tag := "Capitao Duarte abatido!" if duarte_defeated else "Derrote Capitao Duarte no cume"
-			objective_updated.emit(
-				"BASICO: Segure a subida da Colina Vermelha (%ds) · %s" % [maxi(0, int(ceil(reinforce_timer))), flag_tag],
-				"FEITO -> CAPITAO (100): %s + %s" % [duarte_tag, flag_tag]
-			)
-			var cur_b13: VauUnit = active_boss if is_instance_valid(active_boss) else null
-			_emit_boss_bar(cur_b13, (cur_b13.unit_name + " (COLINA VERMELHA)") if cur_b13 != null else "", duel_active)
-			if reinforce_timer <= 0.0 and not (duarte_defeated and hill_flag_captured):
-				_finish_battle("basic_victory")
+			if final_general_unlocked:
+				var duarte_tag := "Capitao Duarte abatido!" if duarte_defeated else "Derrote Capitao Duarte no cume"
+				objective_updated.emit("CUME ABERTO! %s · %s" % [sec_str, flag_tag], "FASE FINAL -> CAPITAO (100): %s + %s" % [duarte_tag, flag_tag])
+				_emit_boss_bar(cur_boss, (cur_boss.unit_name + " (COLINA VERMELHA)") if cur_boss != null else "", duel_active)
+			else:
+				objective_updated.emit("FASE %d: Suba tomando os 4 Setores da Colina (%s)" % [conquest_phase, sec_str], "Derrube os 4 Capitaes da encosta para forcar Capitao Duarte a defender o Estandarte!")
+				_emit_boss_bar(null, "", false)
 
 		"b21_gorge":
-			reinforce_timer -= delta
-			# Detecta rompimento das duas linhas de escudos na garganta
-			var l1_cnt := 0
-			var l2_cnt := 0
-			for e in enemies:
-				if e.alive and e != active_boss and e.role in ["shield_enemy", "elite_knight", "heavy_brute"]:
-					if e.global_position.z > -3.0:
-						l1_cnt += 1
-					elif e.global_position.z > -18.0:
-						l2_cnt += 1
-			if not b21_line1_broken and l1_cnt == 0 and battle_elapsed > 4.0:
-				b21_line1_broken = true
-				morale = clampf(morale + 15.0, 0.0, 100.0)
-				audio.play_sfx("morale", -3.0)
-				alert_triggered.emit("PRIMEIRA MURALHA ROMPIDA! Avance na neblina contra a segunda linha da Serra Negra!", Color(0.56, 0.92, 1.0))
-			if b21_line1_broken and not b21_line2_broken and l2_cnt == 0:
-				b21_line2_broken = true
-				morale = clampf(morale + 18.0, 0.0, 100.0)
-				audio.play_sfx("morale", -2.5)
-				alert_triggered.emit("SEGUNDA MURALHA ESTILHACADA! Marechal Severino esta exposto diante do Portao de Pedra!", Color(0.98, 0.86, 0.34))
-
-			var lines_n := (1 if b21_line1_broken else 0) + (1 if b21_line2_broken else 0)
-			var sq_alive := get_cabo_squad_alive_count()
-			objective_updated.emit(
-				"BASICO: Quebre a garganta na neblina (%ds) · Muralhas quebradas: %d/2" % [maxi(0, int(ceil(reinforce_timer))), lines_n],
-				"FEITO -> MESTRE (1.000): Rompa as 2 muralhas (%d/2) e abata Marechal Severino (Esquadrao: %d)" % [lines_n, sq_alive]
-			)
-			var cur_b21: VauUnit = active_boss if is_instance_valid(active_boss) else null
-			_emit_boss_bar(cur_b21, (cur_b21.unit_name + " (ESTRATEGISTA FRIO)") if cur_b21 != null else "", false)
-			if reinforce_timer <= 0.0 and not severino_defeated:
-				_finish_battle("basic_victory")
+			b21_line1_broken = (bases_captured >= 2)
+			b21_line2_broken = (bases_captured >= 4)
+			if final_general_unlocked:
+				objective_updated.emit("PORTAO DE PEDRA ABERTO! %s" % sec_str, "FASE FINAL -> MESTRE (1.000): Derrote o Marechal Severino no Portao da Serra Negra!")
+				_emit_boss_bar(cur_boss, (cur_boss.unit_name + " (ESTRATEGISTA FRIO)") if cur_boss != null else "", false)
+			else:
+				objective_updated.emit("FASE %d: Rompa os 4 Bastioes da Serra Negra (%s)" % [conquest_phase, sec_str], "Conquiste as Muralhas, a Garganta e a Torre para expor Marechal Severino!")
+				_emit_boss_bar(null, "", false)
 
 		"b22_woods":
-			reinforce_timer -= delta
-			objective_updated.emit(
-				"BASICO: Sobreviva ao cerco da mata sob chuva (%ds) · Postos destruidos: %d/3" % [maxi(0, int(ceil(reinforce_timer))), outposts_destroyed],
-				"FEITO -> GRANDE GENERAL: Destrua os 3 Postos (%d/3) e derrote Dona Catarina da Mata!" % outposts_destroyed
-			)
-			var cur_b22: VauUnit = active_boss if is_instance_valid(active_boss) else null
-			_emit_boss_bar(cur_b22, (cur_b22.unit_name + " (EMBOSCADORA)") if cur_b22 != null else "", duel_active)
-			if reinforce_timer <= 0.0 and not catarina_defeated:
-				_finish_battle("basic_victory")
+			if final_general_unlocked:
+				objective_updated.emit("SANTUARIO DA ONCA ABERTO! %s · Postos %d/3" % [sec_str, outposts_destroyed], "FASE FINAL -> GRANDE GENERAL: Derrote Dona Catarina da Mata no Santuario Norte!")
+				_emit_boss_bar(cur_boss, (cur_boss.unit_name + " (EMBOSCADORA)") if cur_boss != null else "", duel_active)
+			else:
+				objective_updated.emit("FASE %d: %s · Postos %d/3" % [conquest_phase, sec_str, outposts_destroyed], "Tome os 4 Setores e destrua os 3 Postos na mata fechada para atrair Dona Catarina!")
+				_emit_boss_bar(null, "", false)
 
 		"b23_river":
-			reinforce_timer -= delta
-			objective_updated.emit(
-				"BASICO: Atravesse o Rio Dourado e segure a margem (%ds) · Barcacas: %d/2" % [maxi(0, int(ceil(reinforce_timer))), wagons_burned],
-				"FEITO -> GRANDE GENERAL: Incendeie as 2 Barcacas (%d/2) e derrote Baltazar das Aguas!" % wagons_burned
-			)
-			var cur_b23: VauUnit = active_boss if is_instance_valid(active_boss) else null
-			_emit_boss_bar(cur_b23, (cur_b23.unit_name + " (CALCULISTA)") if cur_b23 != null else "", duel_active)
-			if reinforce_timer <= 0.0 and not baltazar_defeated:
-				_finish_battle("basic_victory")
+			if final_general_unlocked:
+				objective_updated.emit("CAIS DO JACARE ABERTO! %s · Barcacas %d/2" % [sec_str, wagons_burned], "FASE FINAL -> GRANDE GENERAL: Derrote o Almirante Baltazar das Aguas!")
+				_emit_boss_bar(cur_boss, (cur_boss.unit_name + " (CALCULISTA)") if cur_boss != null else "", duel_active)
+			else:
+				objective_updated.emit("FASE %d: %s · Barcacas %d/2" % [conquest_phase, sec_str, wagons_burned], "Tome os 2 Vaus e as 2 Docas e incendeie as 2 Barcacas para desafiar Baltazar!")
+				_emit_boss_bar(null, "", false)
 
 		"b31_crown":
-			b31_wave_timer -= delta
-			var cur_b31: VauUnit = active_boss if is_instance_valid(active_boss) else null
-			if not duel_active and b31_wave_timer <= 0.0 and _count_non_archers(enemies) < 10 and cur_b31 != null and cur_b31.alive:
-				b31_wave_timer = 22.0 if difficulty_mode == "veterano" else 28.0
-				_spawn_unit("elite_knight", false, 44, Vector3(-12.0, 0.0, -22.0))
-				_spawn_unit("heavy_brute", false, 45, Vector3(12.0, 0.0, -22.0))
-				audio.play_sfx("fort_horn", -5.0, 1.10)
-				alert_triggered.emit("REFORCO IMPERIAL! Guarda da Costa Alta saindo dos portoes da Fortaleza!", Color(0.86, 0.50, 1.0))
-
-			var allies_n := 0
-			for a in allies:
-				if is_instance_valid(a) and a.alive:
-					allies_n += 1
-			objective_updated.emit(
-				"BATALHA FINAL: Exercito da Coroa vivo: %d · Quebre a Guarda Imperial diante da Fortaleza!" % allies_n,
-				"COROA DO PLANALTO: Derrote o Grao-General Dom Henrique (a cavalo) e sele a Unificacao!"
-			)
-			_emit_boss_bar(cur_b31, (cur_b31.unit_name + " (COROA DE FERRO)") if cur_b31 != null else "", duel_active)
+			if final_general_unlocked:
+				b31_wave_timer -= delta
+				if not duel_active and b31_wave_timer <= 0.0 and _count_alive_enemies_total() < 16 and cur_boss != null and cur_boss.alive:
+					b31_wave_timer = 26.0 if difficulty_mode == "veterano" else 34.0
+					_spawn_unit("elite_knight", false, _next_slot(), final_general_pos + Vector3(-12.0, 0.0, 4.0))
+					_spawn_unit("footman", false, _next_slot(), final_general_pos + Vector3(0.0, 0.0, 6.0))
+					_spawn_unit("heavy_brute", false, _next_slot(), final_general_pos + Vector3(12.0, 0.0, 4.0))
+					audio.play_sfx("fort_horn", -5.0, 1.10)
+					alert_triggered.emit("REFORCO IMPERIAL! Guarda da Costa Alta saindo dos portoes da Fortaleza!", Color(0.86, 0.50, 1.0))
+				objective_updated.emit("CIDADELA ABERTA! %s" % sec_str, "CONFRONTO SUPREMO: Derrote o Grao-General Dom Henrique (a cavalo) e unifique o Planalto!")
+				_emit_boss_bar(cur_boss, (cur_boss.unit_name + " (COROA DE FERRO)") if cur_boss != null else "", duel_active)
+			else:
+				objective_updated.emit("FASE %d · BATALHA FINAL: Conquiste os 5 Bastioes Imperiais (%s)" % [conquest_phase, sec_str], "Derrube os 5 Paladinos da Costa Alta para forcar Dom Henrique a cavalgar para o duelo final!")
+				_emit_boss_bar(null, "", false)
 
 
 func _emit_boss_bar(boss: Variant, label: String, duel_on: bool) -> void:
@@ -2150,7 +2377,8 @@ func _damage_wagon(w: Dictionary, dmg: float, show_fx := true) -> void:
 		_spawn_float_text(Vector3(w["pos"]) + Vector3(0.0, 3.8, 0.0), "%s INCENDIADO! (%d/%d)" % [str(w["name"]).to_upper(), wagons_burned, total_w], Color(1.0, 0.78, 0.22), 1.45)
 		if wagons_burned >= total_w:
 			var next_boss_name := "Dona Catarina da Mata" if battle_id == "2.2" else ("Baltazar das Aguas" if battle_id == "2.3" else "Capitao Valerio")
-			alert_triggered.emit("TODOS OS %d ALVOS INCENDIADOS! Agora derrube %s!" % [total_w, next_boss_name], Color(0.98, 0.86, 0.34))
+			alert_triggered.emit("TODOS OS %d ALVOS INCENDIADOS! Conquiste os setores restantes para enfrentar %s!" % [total_w, next_boss_name], Color(0.98, 0.86, 0.34))
+			_check_unlock_final_general()
 		else:
 			alert_triggered.emit("%s destruido (%d/%d)! Avance contra os postos restantes!" % [str(w["name"]), wagons_burned, total_w], Color(1.0, 0.74, 0.24))
 
@@ -2277,19 +2505,23 @@ func _on_hero_attack(info: Dictionary) -> void:
 			hits += 1
 
 	if hits > 0:
+		combo_hits += hits
+		combo_timer = 4.2
+		max_combo = maxi(max_combo, combo_hits)
+		var combo_imp_bonus := 4.0 if combo_hits >= 25 else (2.0 if combo_hits >= 10 else 0.0)
 		if kind == "riposte":
-			hero.add_impetus(18.0)
+			hero.add_impetus(18.0 + combo_imp_bonus)
 			hero.add_mastery(28.0)
 			hit_stop_requested.emit(0.098)
 			camera_shake_requested.emit(0.58)
 		elif kind == "heavy":
-			hero.add_impetus(float(hits) * 14.0)
+			hero.add_impetus(float(hits) * 14.0 + combo_imp_bonus)
 			hero.add_mastery(float(hits) * 18.0)
 			audio.play_sfx("heavy_hit", -3.5)
 			hit_stop_requested.emit(0.062)
 			camera_shake_requested.emit(0.45)
 		else:
-			hero.add_impetus(float(hits) * (8.5 if combo_step < 3 else 12.5))
+			hero.add_impetus(float(hits) * (8.5 if combo_step < 3 else 12.5) + combo_imp_bonus)
 			hero.add_mastery(float(hits) * 11.0)
 			audio.play_sfx("hit", -4.5, randf_range(0.90, 1.10))
 			if combo_step == 3:
@@ -2370,6 +2602,9 @@ func _on_hero_skill(info: Dictionary) -> void:
 			hits += 1
 
 	if hits > 0:
+		combo_hits += hits
+		combo_timer = 4.2
+		max_combo = maxi(max_combo, combo_hits)
 		hero.add_mastery(float(hits) * 22.0)
 		if sk_id == "great_weight":
 			morale = clampf(morale + 18.0, 0.0, 100.0)
@@ -2583,7 +2818,34 @@ func _on_unit_died(unit: VauUnit) -> void:
 		kills += 1
 		if unit == squad_focus_target:
 			squad_focus_target = null
-		morale = clampf(morale + 5.5, 0.0, 100.0)
+		morale = clampf(morale + (1.6 if unit.role == "footman" else 4.5), 0.0, 100.0)
+
+		# Atualiza Guarnicao e Capitaes de Setor (Conquista estilo Dynasty Warriors!)
+		if not unit.home_base_id.is_empty():
+			for cb in conquest_bases:
+				if str(cb["id"]) == unit.home_base_id and str(cb["owner"]) == "enemy":
+					if unit.is_sector_captain or unit.role == "sector_captain":
+						cb["captain_defeated"] = true
+						cb["captain_unit"] = null
+						cb["garrison_remaining"] = maxi(0, int(cb["garrison_remaining"]) - 8)
+						cb["capture_progress"] = minf(100.0, float(cb["capture_progress"]) + 38.0)
+						captains_defeated += 1
+						morale = clampf(morale + 10.0, 0.0, 100.0)
+						if hero.alive:
+							hero.hp = minf(hero.max_hp, hero.hp + 20.0)
+							hero.add_impetus(28.0)
+						audio.play_sfx("morale", -3.0, 1.12)
+						camera_shake_requested.emit(0.50)
+						_spawn_burst(unit.global_position + Vector3(0.0, 1.5, 0.0), Color(1.0, 0.84, 0.24), 4.2)
+						_spawn_float_text(unit.global_position + Vector3(0.0, 3.4, 0.0), "CAPITAO ABATIDO!", Color(1.0, 0.88, 0.28), 1.38)
+						alert_triggered.emit("CAPITAO DERROTADO! %s caiu (%d/%d) — tome o anel de %s para hastea-lo!" % [
+							unit.unit_name.to_upper(), captains_defeated, captains_total, str(cb["name"]).to_upper()
+						], Color(1.0, 0.86, 0.30))
+					else:
+						var drop := 2 if unit.role in ["shield_enemy", "elite_knight", "heavy_brute"] else 1
+						cb["garrison_remaining"] = maxi(0, int(cb["garrison_remaining"]) - drop)
+						cb["capture_progress"] = minf(90.0 if not bool(cb["captain_defeated"]) else 100.0, float(cb["capture_progress"]) + (6.0 if drop == 2 else 3.2))
+					break
 		if hero.weapon_style == "greatsword":
 			for e in enemies:
 				if is_instance_valid(e) and e.alive and e != unit and unit.global_position.distance_to(e.global_position) <= 5.5:
@@ -3016,6 +3278,11 @@ func _finish_battle(result_type: String) -> void:
 		"weapon_mastery_lvl": hero.get_mastery_level(),
 		"weapon_mastery_xp": int(hero.weapon_mastery[hero.weapon_style]),
 		"kills": kills,
+		"max_combo": max_combo,
+		"bases_captured": bases_captured,
+		"bases_total": bases_total,
+		"captains_defeated": captains_defeated,
+		"captains_total": captains_total,
 		"parries": parries_landed,
 		"ripostes": ripostes_landed,
 		"heavy_hits": heavy_hits_landed,
@@ -3122,6 +3389,19 @@ func _emit_stats(lock_target: Variant = null) -> void:
 		"active_boss_pos": boss_pos,
 		"allies_alive": allies_alive,
 		"enemies_alive": enemies_alive,
+		"enemy_reserves": get_total_enemy_reserves(),
+		"kills": kills,
+		"combo_hits": combo_hits,
+		"max_combo": max_combo,
+		"bases_captured": bases_captured,
+		"bases_total": bases_total,
+		"captains_defeated": captains_defeated,
+		"captains_total": captains_total,
+		"conquest_phase": conquest_phase,
+		"final_general_unlocked": final_general_unlocked,
+		"final_general_label": final_general_label,
+		"conquest_bases": conquest_bases,
+		"hq_base": hq_base,
 		"panicked_count": _count_panicked(),
 		"morale": morale,
 		"medic_charges": medic_charges,

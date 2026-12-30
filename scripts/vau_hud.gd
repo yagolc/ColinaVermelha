@@ -167,6 +167,12 @@ var lbl_terrain_pill: Label
 
 var basic_obj_panel: PanelContainer
 var feat_obj_panel: PanelContainer
+var conquest_panel: PanelContainer
+var lbl_conquest_status: Label
+var bar_conquest: ProgressBar
+var ko_panel: PanelContainer
+var lbl_ko_count: Label
+var lbl_combo_count: Label
 var lbl_basic_obj: Label
 var lbl_feat_obj: Label
 var boss_box: PanelContainer
@@ -1479,6 +1485,31 @@ func _build_battle_hud() -> void:
 	tc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_battle.add_child(tc)
 
+	# --- BARRA DE CONQUISTA DE SETORES (ESTILO DYNASTY WARRIORS, COMPACTA) ---
+	conquest_panel = PanelContainer.new()
+	conquest_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.045, 0.055, 0.075, 0.62), Color(0.36, 0.34, 0.28, 0.50), COL_GOLD_BRIGHT, 2, 2, 10, 3))
+	tc.add_child(conquest_panel)
+
+	var vconq := VBoxContainer.new()
+	vconq.add_theme_constant_override("separation", 2)
+	conquest_panel.add_child(vconq)
+
+	lbl_conquest_status = Label.new()
+	lbl_conquest_status.text = "FASE 1 · SETORES 0/3 · CAPITAES 0/3 · TROPAS RIVAIS ~90"
+	lbl_conquest_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_conquest_status.add_theme_font_size_override("font_size", 11)
+	lbl_conquest_status.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	vconq.add_child(lbl_conquest_status)
+
+	bar_conquest = ProgressBar.new()
+	bar_conquest.max_value = 100.0
+	bar_conquest.value = 18.0
+	bar_conquest.show_percentage = false
+	bar_conquest.custom_minimum_size = Vector2(0, 6)
+	bar_conquest.add_theme_stylebox_override("background", _fill(Color(0.56, 0.14, 0.12, 0.90), 1))
+	bar_conquest.add_theme_stylebox_override("fill", _fill(COL_COBALT, 1))
+	vconq.add_child(bar_conquest)
+
 	basic_obj_panel = PanelContainer.new()
 	basic_obj_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.045, 0.050, 0.065, 0.54), Color(0.28, 0.30, 0.36, 0.40), COL_COBALT, 2, 2, 10, 2))
 	tc.add_child(basic_obj_panel)
@@ -1599,6 +1630,30 @@ func _build_battle_hud() -> void:
 	_style_action_btn(btn_cursor_mode, Color(0.05, 0.055, 0.07, 0.56), Color(0.30, 0.32, 0.38, 0.45), COL_TEXT_DIM, 10)
 	btn_cursor_mode.pressed.connect(func() -> void: cursor_toggle_pressed.emit())
 	tr_btns.add_child(btn_cursor_mode)
+
+	# --- CONTADOR MUSOU DE K.O. & COMBO (ABAIXO DO MINIMAPA) ---
+	ko_panel = PanelContainer.new()
+	ko_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.05, 0.055, 0.075, 0.64), COL_GOLD_DIM, COL_GOLD_BRIGHT, 2, 2, 8, 4))
+	tr.add_child(ko_panel)
+
+	var vko := VBoxContainer.new()
+	vko.add_theme_constant_override("separation", 1)
+	ko_panel.add_child(vko)
+
+	lbl_ko_count = Label.new()
+	lbl_ko_count.text = "K.O.  0"
+	lbl_ko_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_ko_count.add_theme_font_size_override("font_size", 15)
+	lbl_ko_count.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	vko.add_child(lbl_ko_count)
+
+	lbl_combo_count = Label.new()
+	lbl_combo_count.text = ""
+	lbl_combo_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_combo_count.add_theme_font_size_override("font_size", 12)
+	lbl_combo_count.add_theme_color_override("font_color", Color(1.0, 0.64, 0.20))
+	lbl_combo_count.visible = false
+	vko.add_child(lbl_combo_count)
 
 	# --- BASE ESQUERDA: Vida + Folego (Stamina) + Impeto (vidro fume compacto) ---
 	var bl := PanelContainer.new()
@@ -2096,11 +2151,13 @@ func show_alert(msg: String, col: Color) -> void:
 
 func set_boss(boss_name: String, hp: float, max_hp: float, posture: float, max_posture: float, staggered: bool, duel_on: bool, visible_flag: bool) -> void:
 	boss_box.visible = visible_flag
-	# Durante duelo com chefe, oculta as faixas de objetivo para abrir o campo de visao!
+	# Quando o General Final esta em campo, oculta faixas extras de objetivo para deixar a tela limpa!
 	if basic_obj_panel:
-		basic_obj_panel.visible = not (visible_flag and duel_on)
+		basic_obj_panel.visible = not visible_flag
 	if feat_obj_panel:
-		feat_obj_panel.visible = not (visible_flag and duel_on)
+		feat_obj_panel.visible = not visible_flag
+	if conquest_panel:
+		conquest_panel.visible = not visible_flag
 	if visible_flag:
 		var prefix := "DUELO · " if duel_on else ""
 		var tag := "  [POSTURA QUEBRADA!]" if staggered else ""
@@ -2317,6 +2374,33 @@ func update_stats(d: Dictionary) -> void:
 	if squad_side_panel:
 		squad_side_panel.update_squad(d)
 
+	# Atualiza Barra de Conquista Territorial (Setores, Capitaes, Fase) + Contador K.O./Combo
+	var b_cap := int(d.get("bases_captured", 0))
+	var b_tot := int(d.get("bases_total", 0))
+	var c_def := int(d.get("captains_defeated", 0))
+	var c_tot := int(d.get("captains_total", 0))
+	var c_phase := int(d.get("conquest_phase", 1))
+	var e_res := int(d.get("enemy_reserves", int(d.get("enemies_alive", 0))))
+	var gen_open := bool(d.get("final_general_unlocked", false))
+	var gen_lbl := str(d.get("final_general_label", "GENERAL"))
+	if conquest_panel and b_tot > 0:
+		var phase_txt := ("FASE FINAL · %s EM CAMPO!" % gen_lbl.to_upper()) if gen_open else ("FASE %d · SETORES %d/%d · CAPITAES %d/%d · TROPAS ~%d" % [c_phase, b_cap, b_tot, c_def, c_tot, e_res])
+		lbl_conquest_status.text = phase_txt
+		lbl_conquest_status.add_theme_color_override("font_color", Color(1.0, 0.56, 0.24) if gen_open else COL_GOLD_BRIGHT)
+		var dom_pct := clampf((float(b_cap + 1) / float(b_tot + 2)) * 100.0, 8.0, 96.0)
+		bar_conquest.value = 100.0 if gen_open else dom_pct
+
+	var ko_now := int(d.get("kills", 0))
+	var cmb_now := int(d.get("combo_hits", 0))
+	if lbl_ko_count:
+		lbl_ko_count.text = "K.O.  %d" % ko_now
+	if lbl_combo_count:
+		lbl_combo_count.visible = cmb_now >= 2
+		if cmb_now >= 2:
+			lbl_combo_count.text = "COMBO  x%d!" % cmb_now
+			var cmb_col := Color(1.0, 0.34, 0.16) if cmb_now >= 25 else (Color(1.0, 0.72, 0.22) if cmb_now >= 10 else Color(0.96, 0.88, 0.44))
+			lbl_combo_count.add_theme_color_override("font_color", cmb_col)
+
 	# Arma + 3 Botoes de Skills
 	lbl_weapon_hud.text = "%s (NV.%d)  ·  PASSIVA: %s" % [
 		str(d["weapon_name"]).to_upper(),
@@ -2427,27 +2511,32 @@ func show_end_summary(result_type: String, s: Dictionary) -> void:
 	var sq_line := "Ala sob comando viva: %d" % int(s.get("cabo_squad_alive", 0)) if as_cabo else "Sobreviventes: %d · Reagrupou [R]: %s" % [int(s.get("survivors", 0)), "Sim" if bool(s.get("rallied", false)) else "Nao"]
 	var cp_line := "\nPONTOS DE COMANDO LIVRES: %d (gaste na aba COMANDO!)" % cp_avail if cp_avail > 0 else ""
 
-	lbl_end_col_left.text = "ARMA & MAESTRIA\n%s\nMaestria Nv.%d (%d XP)\n\nCOMBATE TECNICO\nInimigos derrotados: %d · Execucoes: %d\nParries: %d · Contra-ataques: %d\nGolpes Fortes: %d · Flancos: %d · Skills: %d" % [
+	var dur_s := int(s.get("time", 0))
+	var dur_fmt := "%02d:%02d" % [int(dur_s / 60), dur_s % 60]
+	lbl_end_col_left.text = "ARMA & MAESTRIA\n%s\nMaestria Nv.%d (%d XP)\n\nCOMBATE MUSOU & TECNICO\nK.O.s Totais: %d · Maior Combo: x%d · Execucoes: %d\nSetores: %d/%d · Capitaes Abatidos: %d/%d\nParries: %d · Contra-ataques: %d · Skills: %d" % [
 		str(s.get("weapon_name", "Espada e Escudo")),
 		int(s.get("weapon_mastery_lvl", 1)),
 		int(s.get("weapon_mastery_xp", 0)),
 		int(s.get("kills", 0)),
+		int(s.get("max_combo", 0)),
 		int(s.get("executions", 0)),
+		int(s.get("bases_captured", 0)),
+		int(s.get("bases_total", 0)),
+		int(s.get("captains_defeated", 0)),
+		int(s.get("captains_total", 0)),
 		int(s.get("parries", 0)),
 		int(s.get("ripostes", 0)),
-		int(s.get("heavy_hits", 0)),
-		int(s.get("flank_hits", 0)),
 		int(s.get("skills", 0)),
 	]
-	lbl_end_col_right.text = "PELOTAO & OBJETIVOS (BATALHA %s)\n%s\nOficial Bento: %s\n%s\n\nPROGRESSO SALVO (%s)\nRecuos Feridos: %d / %d · Duracao: %ds\nFama ganha: +%d (Total: %d · %s)%s" % [
+	lbl_end_col_right.text = "PELOTAO & OBJETIVOS (BATALHA %s)\n%s\nOficial Bento: %s\n%s\n\nPROGRESSO SALVO (%s)\nRecuos Feridos: %d / %d · Duracao: %s\nFama ganha: +%d (Total: %d · %s)%s" % [
 		bid,
 		extra_obj_line,
 		bento_txt,
 		sq_line,
 		diff_lbl,
 		int(s.get("medic_used", 0)),
-		int(s.get("medic_max", 2)),
-		int(s.get("time", 0)),
+		int(s.get("medic_max", 3)),
+		dur_fmt,
 		fame_gain,
 		int(s.get("fama_total", fame_gain)),
 		rank_title,
@@ -2629,8 +2718,35 @@ class CompassMinimap extends Control:
 			draw_string(f, Vector2(size.x * 0.5 - 3.0, size.y - 4.0), "S", HORIZONTAL_ALIGNMENT_CENTER, -1, 10, Color(0.65, 0.62, 0.56, 0.70))
 
 		if not data.is_empty():
+			var pulse_on := int(Time.get_ticks_msec() / 260) % 2 == 0
+
+			# Bases / Setores Conquistaveis estilo Dynasty Warriors (quadrados fortificados!)
+			for cb in data.get("conquest_bases", []):
+				var bp2 := _to_map(cb.get("pos", Vector3.ZERO))
+				var is_ally_b := str(cb.get("owner", "enemy")) == "ally"
+				var under_atk := float(cb.get("under_attack_timer", 0.0)) > 0.0
+				var cap_alive := bool(cb.get("captain_spawned", false)) and not bool(cb.get("captain_defeated", false))
+				var bcol := Color(0.22, 0.58, 0.96, 0.92) if is_ally_b else Color(0.86, 0.22, 0.18, 0.92)
+				var b_brd := Color(0.75, 0.92, 1.0, 0.95) if is_ally_b else Color(1.0, 0.72, 0.34, 0.95)
+				if under_atk and pulse_on:
+					b_brd = Color(1.0, 0.88, 0.20, 1.0)
+				elif cap_alive and pulse_on:
+					b_brd = Color(1.0, 0.94, 0.38, 1.0)
+				draw_rect(Rect2(bp2 - Vector2(5.5, 5.5), Vector2(11.0, 11.0)), bcol)
+				draw_rect(Rect2(bp2 - Vector2(5.5, 5.5), Vector2(11.0, 11.0)), b_brd, false, 1.6)
+
+			# QG do General no Norte (roxo selado -> dourado/carmesim quando liberado!)
+			var hq_d: Dictionary = data.get("hq_base", {})
+			if not hq_d.is_empty():
+				var hqp := _to_map(hq_d.get("pos", Vector3.ZERO))
+				var hq_open := bool(hq_d.get("unlocked", false))
+				var hq_fill := Color(0.94, 0.20, 0.16, 0.96) if hq_open else Color(0.42, 0.20, 0.54, 0.90)
+				var hq_brd := Color(1.0, 0.90, 0.32, 1.0) if (hq_open and pulse_on) else Color(0.88, 0.72, 0.98, 0.90)
+				draw_rect(Rect2(hqp - Vector2(6.5, 6.5), Vector2(13.0, 13.0)), hq_fill)
+				draw_rect(Rect2(hqp - Vector2(6.5, 6.5), Vector2(13.0, 13.0)), hq_brd, false, 2.0)
+
 			var mp := _to_map(data.get("medic_pos", Vector3(-11, 0, 22)))
-			draw_circle(mp, 4.2, Color(0.28, 0.88, 0.52))
+			draw_circle(mp, 4.0, Color(0.28, 0.88, 0.52))
 
 			# Estandarte do Topo da Colina (1.3): losango brilhante
 			var hfp: Variant = data.get("hill_flag_pos", Vector3.INF)
@@ -2668,9 +2784,21 @@ class CompassMinimap extends Control:
 				if is_instance_valid(e) and e.alive:
 					if bool(e.hidden_in_woods) and not eye_on:
 						continue
-					var is_boss: bool = str(e.role) in ["alferes", "captain_strategist", "captain_duarte", "marechal_severino", "dona_catarina", "dom_henrique"]
-					var ec: Color = Color(1.0, 0.74, 0.20) if is_boss else (Color(1.0, 0.58, 0.12) if bool(e.hidden_in_woods) else Color(0.94, 0.24, 0.18))
-					draw_circle(_to_map(e.global_position), 4.8 if is_boss else 2.5, ec)
+					var erole := str(e.role)
+					var is_boss: bool = erole in ["alferes", "captain_strategist", "captain_duarte", "marechal_severino", "dona_catarina", "baltazar_aguas", "dom_henrique"]
+					var is_cap: bool = (erole == "sector_captain") or bool(e.is_sector_captain)
+					var ep := _to_map(e.global_position)
+					if is_cap:
+						var dm := PackedVector2Array([
+							ep + Vector2(0.0, -4.6),
+							ep + Vector2(4.6, 0.0),
+							ep + Vector2(0.0, 4.6),
+							ep + Vector2(-4.6, 0.0),
+						])
+						draw_colored_polygon(dm, Color(1.0, 0.72, 0.18, 1.0))
+					else:
+						var ec: Color = Color(1.0, 0.74, 0.20) if is_boss else (Color(1.0, 0.58, 0.12) if bool(e.hidden_in_woods) else Color(0.94, 0.24, 0.18))
+						draw_circle(ep, 4.8 if is_boss else 2.2, ec)
 
 			# Marcador destacado de Chefe Ativo (anel dourado + centro carmesim)
 			var abp: Variant = data.get("active_boss_pos", Vector3.INF)

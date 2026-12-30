@@ -189,7 +189,7 @@ func _layout_troops_for_map(map_id: String) -> void:
 				var riv_x := (-47.0 + float(col_i) * 1.65) if is_west else (22.5 + float(col_i) * 1.65)
 				ax = riv_x + jitter_x
 				ex = riv_x - jitter_x
-				var rz23 := VauTerrain.get_river_2_3_center_z(riv_x)
+				var rz23 := sin(riv_x * 0.055) * 3.8 - 1.5
 				az = rz23 + 7.5 + float(row_i) * 2.1 + jitter_z
 				ez = rz23 - 7.5 - float(row_i) * 2.1 - jitter_z
 
@@ -207,12 +207,12 @@ func _layout_troops_for_map(map_id: String) -> void:
 				var vau_x := (-46.0 + float(col_i) * 1.75) if is_west else (20.0 + float(col_i) * 1.75)
 				ax = vau_x + jitter_x
 				ex = vau_x - jitter_x
-				var rz := VauTerrain.get_river_center_z(vau_x)
+				var rz := sin(vau_x * 0.065) * 4.5 - 2.0
 				az = rz + 2.8 + float(row_i) * 2.0 + jitter_z
 				ez = rz - 2.8 - float(row_i) * 2.0 - jitter_z
 
-		ally_bases[i] = Vector2(ax, az)
-		enemy_bases[i] = Vector2(ex, ez)
+		ally_bases[i] = Vector2(ax, az) * VauTerrain.WORLD_SCALE
+		enemy_bases[i] = Vector2(ex, ez) * VauTerrain.WORLD_SCALE
 
 
 func _layout_banners_for_map(map_id: String) -> void:
@@ -239,13 +239,13 @@ func _layout_banners_for_map(map_id: String) -> void:
 			enemy_zs = [-14.0, -15.0, -15.0, -14.0]
 		_:
 			for x: float in xs:
-				var rz := VauTerrain.get_river_center_z(x)
+				var rz := sin(x * 0.065) * 4.5 - 2.0
 				ally_zs.append(rz + 7.5)
 				enemy_zs.append(rz - 7.5)
 
 	for bi in range(mini(ally_banners.size(), xs.size())):
-		ally_banners[bi].set_meta("base_pos", Vector2(xs[bi], ally_zs[bi]))
-		enemy_banners[bi].set_meta("base_pos", Vector2(xs[bi], enemy_zs[bi]))
+		ally_banners[bi].set_meta("base_pos", Vector2(xs[bi], ally_zs[bi]) * VauTerrain.WORLD_SCALE)
+		enemy_banners[bi].set_meta("base_pos", Vector2(xs[bi], enemy_zs[bi]) * VauTerrain.WORLD_SCALE)
 
 
 func _process(delta: float) -> void:

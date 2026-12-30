@@ -75,7 +75,7 @@ var skill_cooldowns: Array[float] = [0.0, 0.0, 0.0]
 
 # Movimento, Inercia, Passada Suave, Fila de Comandos (Input Buffer) e Defesa
 var forward_dir := Vector3(0.0, 0.0, -1.0)
-var move_speed := 7.2
+var move_speed := 8.1
 var move_velocity := Vector3.ZERO
 var lunge_vel := Vector3.ZERO
 var in_mud := false
@@ -179,7 +179,7 @@ func get_weapon_profile(style: String = weapon_style) -> Dictionary:
 				"heavy_dmg": 64.0,
 				"radius": 5.1,
 				"heavy_radius": 5.5,
-				"arc_dot": 0.08,
+				"arc_dot": -0.18,
 				"cd": [0.46, 0.48, 0.64],
 				"heavy_cd": 0.80,
 				"windup": 0.12,
@@ -234,7 +234,7 @@ func get_weapon_profile(style: String = weapon_style) -> Dictionary:
 				"heavy_dmg": 88.0,
 				"radius": 4.6,
 				"heavy_radius": 5.2,
-				"arc_dot": 0.0,
+				"arc_dot": -0.28,
 				"cd": [0.54, 0.58, 0.76],
 				"heavy_cd": 0.90,
 				"windup": 0.15,
@@ -289,7 +289,7 @@ func get_weapon_profile(style: String = weapon_style) -> Dictionary:
 				"heavy_dmg": 58.0,
 				"radius": 3.8,
 				"heavy_radius": 4.3,
-				"arc_dot": 0.12,
+				"arc_dot": -0.12,
 				"cd": [0.36, 0.38, 0.52],
 				"heavy_cd": 0.68,
 				"windup": 0.09,

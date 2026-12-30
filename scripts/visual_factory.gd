@@ -25,6 +25,7 @@ const _KNIGHT_ROLES: Array[String] = [
 	"squad_veteran",
 	"ally_shield",
 	"shield_enemy",
+	"sector_captain",
 	"captain_duarte",
 	"marechal_severino",
 	"baltazar_aguas",
@@ -41,6 +42,8 @@ const _BARBARIAN_ROLES: Array[String] = [
 const _ROGUE_ROLES: Array[String] = [
 	"bento",
 	"recruit",
+	"ally_footman",
+	"footman",
 	"scout",
 	"dona_catarina",
 ]
@@ -57,6 +60,7 @@ const _BANNER_ROLES: Array[String] = [
 	"hero_capitao",
 	"hero_coronel",
 	"hero_general",
+	"sector_captain",
 	"captain_strategist",
 	"captain_duarte",
 	"marechal_severino",
@@ -76,6 +80,7 @@ const _CAPE_ROLES: Array[String] = [
 	"bento",
 	"helena",
 	"elite_knight",
+	"sector_captain",
 	"alferes",
 	"captain_strategist",
 	"captain_duarte",
@@ -96,6 +101,7 @@ const _HELMET_ROLES: Array[String] = [
 	"ally_shield",
 	"shield_enemy",
 	"elite_knight",
+	"sector_captain",
 	"heavy_brute",
 	"alferes",
 	"captain_strategist",
@@ -165,10 +171,14 @@ static func _resolve_scale(role: String) -> float:
 			return 1.06
 		"helena":
 			return 1.04
+		"footman", "ally_footman":
+			return 0.94
 		"squad_veteran", "elite_knight":
 			return 1.04
 		"heavy_brute":
 			return 1.16
+		"sector_captain":
+			return 1.20
 		"captain_strategist", "captain_duarte", "dona_catarina":
 			return 1.28
 		"alferes", "marechal_severino", "baltazar_aguas", "general_lourenco":
