@@ -97,6 +97,10 @@ var model_node: Node3D = null
 var _cur_anim_state := ""
 var _anim_lock_timer := 0.0
 var _death_anim_played := false
+var _hit_overlay_mat: StandardMaterial3D = null
+var _hit_overlay_timer := 0.0
+var _hit_recoil_pitch := 0.0
+var _hit_recoil_roll := 0.0
 var horse_node: Node3D = null
 var is_mounted_boss := false
 var fame_aura_ring: MeshInstance3D = null
@@ -190,121 +194,121 @@ func setup(p_role: String, p_is_ally: bool, p_slot: int, p_difficulty := "padrao
 			attack_cooldown = 1.72
 			unit_name = "Recruta"
 		"scout":
-			max_hp = 112.0 * e_hp_m
-			max_posture = 76.0 * e_hp_m
+			max_hp = 68.0 * e_hp_m
+			max_posture = 55.0 * e_hp_m
 			base_speed = 5.4 if is_vet else 5.0
-			attack_damage = 19.0 * e_dmg_m
-			attack_cooldown = 1.75 * e_cd_m
+			attack_damage = 18.0 * e_dmg_m
+			attack_cooldown = 1.72 * e_cd_m
 			unit_name = _faction_troop_name("Batedor")
 		"shield_enemy":
-			max_hp = 185.0 * e_hp_m
-			max_posture = 125.0 * e_hp_m
+			max_hp = 118.0 * e_hp_m
+			max_posture = 85.0 * e_hp_m
 			base_speed = 4.3 if is_vet else 4.0
-			attack_damage = 22.0 * e_dmg_m
-			attack_cooldown = 1.98 * e_cd_m
+			attack_damage = 21.0 * e_dmg_m
+			attack_cooldown = 1.94 * e_cd_m
 			has_shield_intact = true
 			unit_name = _faction_troop_name("Escudeiro")
 		"archer":
-			max_hp = 76.0 * e_hp_m
-			max_posture = 54.0 * e_hp_m
+			max_hp = 52.0 * e_hp_m
+			max_posture = 42.0 * e_hp_m
 			base_speed = 4.1
-			attack_damage = 15.0 * e_dmg_m
+			attack_damage = 14.0 * e_dmg_m
 			attack_cooldown = 1.90 * e_cd_m
 			unit_name = "Besteiro Imperial" if faction_id == "costa_alta" else _faction_troop_name("Arqueiro")
 		"elite_knight":
-			max_hp = 255.0 * e_hp_m
-			max_posture = 152.0 * e_hp_m
+			max_hp = 175.0 * e_hp_m
+			max_posture = 115.0 * e_hp_m
 			base_speed = 4.8 if is_vet else 4.5
-			attack_damage = 26.0 * e_dmg_m
+			attack_damage = 25.0 * e_dmg_m
 			attack_range = 2.75
-			attack_cooldown = 1.78 * e_cd_m
+			attack_cooldown = 1.76 * e_cd_m
 			has_shield_intact = true
 			unit_name = "Guarda Imperial" if faction_id == "costa_alta" else _faction_troop_name("Cavaleiro de Elite")
 		"heavy_brute":
-			max_hp = 230.0 * e_hp_m
-			max_posture = 125.0 * e_hp_m
+			max_hp = 165.0 * e_hp_m
+			max_posture = 98.0 * e_hp_m
 			base_speed = 4.6 if is_vet else 4.3
-			attack_damage = 32.0 * e_dmg_m
+			attack_damage = 30.0 * e_dmg_m
 			attack_range = 3.10
-			attack_cooldown = 2.08 * e_cd_m
+			attack_cooldown = 2.02 * e_cd_m
 			has_shield_intact = false
 			heavy_radius = 4.0
 			unit_name = _faction_troop_name("Destruidor")
 		"alferes":
-			max_hp = 760.0 * e_hp_m
-			max_posture = 195.0 * e_hp_m
+			max_hp = 460.0 * e_hp_m
+			max_posture = 150.0 * e_hp_m
 			base_speed = 5.9 if is_vet else 5.5
-			attack_damage = 28.0 * e_dmg_m
+			attack_damage = 27.0 * e_dmg_m
 			attack_range = 3.50
-			attack_cooldown = 1.65 * e_cd_m
+			attack_cooldown = 1.62 * e_cd_m
 			heavy_radius = 5.0
 			unit_name = "Alferes Gaspar"
 		"captain_strategist":
-			max_hp = 640.0 * e_hp_m
-			max_posture = 175.0 * e_hp_m
+			max_hp = 410.0 * e_hp_m
+			max_posture = 138.0 * e_hp_m
 			base_speed = 5.6 if is_vet else 5.3
-			attack_damage = 26.0 * e_dmg_m
+			attack_damage = 25.0 * e_dmg_m
 			attack_range = 2.95
-			attack_cooldown = 1.72 * e_cd_m
+			attack_cooldown = 1.68 * e_cd_m
 			has_shield_intact = true
 			heavy_radius = 4.5
 			unit_name = "Capitao Valerio"
 		"captain_duarte":
-			max_hp = 840.0 * e_hp_m
-			max_posture = 210.0 * e_hp_m
+			max_hp = 500.0 * e_hp_m
+			max_posture = 160.0 * e_hp_m
 			base_speed = 6.1 if is_vet else 5.7
-			attack_damage = 30.0 * e_dmg_m
+			attack_damage = 29.0 * e_dmg_m
 			attack_range = 3.35
-			attack_cooldown = 1.58 * e_cd_m
+			attack_cooldown = 1.56 * e_cd_m
 			has_shield_intact = true
 			heavy_radius = 5.2
 			unit_name = "Capitao Duarte"
 		"general_lourenco":
-			max_hp = 700.0 * e_hp_m
-			max_posture = 185.0 * e_hp_m
+			max_hp = 460.0 * e_hp_m
+			max_posture = 145.0 * e_hp_m
 			base_speed = 5.7 if is_vet else 5.3
-			attack_damage = 29.0 * e_dmg_m
+			attack_damage = 28.0 * e_dmg_m
 			attack_range = 3.60
-			attack_cooldown = 1.66 * e_cd_m
+			attack_cooldown = 1.64 * e_cd_m
 			heavy_radius = 5.0
 			unit_name = "General Dom Lourenco"
 		"marechal_severino":
-			max_hp = 920.0 * e_hp_m
-			max_posture = 235.0 * e_hp_m
+			max_hp = 560.0 * e_hp_m
+			max_posture = 175.0 * e_hp_m
 			base_speed = 5.2 if is_vet else 4.8
-			attack_damage = 31.0 * e_dmg_m
+			attack_damage = 30.0 * e_dmg_m
 			attack_range = 3.15
-			attack_cooldown = 1.72 * e_cd_m
+			attack_cooldown = 1.68 * e_cd_m
 			has_shield_intact = true
 			heavy_radius = 5.6
 			unit_name = "Marechal Severino"
 		"dona_catarina":
-			max_hp = 780.0 * e_hp_m
-			max_posture = 178.0 * e_hp_m
+			max_hp = 470.0 * e_hp_m
+			max_posture = 140.0 * e_hp_m
 			base_speed = 6.8 if is_vet else 6.3
-			attack_damage = 27.0 * e_dmg_m
+			attack_damage = 26.0 * e_dmg_m
 			attack_range = 2.95
-			attack_cooldown = 1.42 * e_cd_m
+			attack_cooldown = 1.40 * e_cd_m
 			has_shield_intact = false
 			heavy_radius = 4.6
 			unit_name = "Dona Catarina da Mata"
 		"baltazar_aguas":
-			max_hp = 960.0 * e_hp_m
-			max_posture = 225.0 * e_hp_m
+			max_hp = 580.0 * e_hp_m
+			max_posture = 172.0 * e_hp_m
 			base_speed = 6.0 if is_vet else 5.6
-			attack_damage = 31.0 * e_dmg_m
+			attack_damage = 30.0 * e_dmg_m
 			attack_range = 3.55
-			attack_cooldown = 1.56 * e_cd_m
+			attack_cooldown = 1.54 * e_cd_m
 			has_shield_intact = false
 			heavy_radius = 5.2
 			unit_name = "Baltazar das Aguas"
 		"dom_henrique":
-			max_hp = 1180.0 * e_hp_m
-			max_posture = 265.0 * e_hp_m
+			max_hp = 720.0 * e_hp_m
+			max_posture = 205.0 * e_hp_m
 			base_speed = 7.3 if is_vet else 6.8
-			attack_damage = 35.0 * e_dmg_m
+			attack_damage = 34.0 * e_dmg_m
 			attack_range = 4.00
-			attack_cooldown = 1.52 * e_cd_m
+			attack_cooldown = 1.50 * e_cd_m
 			has_shield_intact = false
 			heavy_radius = 6.2
 			unit_name = "Grao-General Dom Henrique"
@@ -395,6 +399,11 @@ func _build_visuals() -> void:
 
 	if rig_root:
 		add_child(rig_root)
+
+	_hit_overlay_mat = StandardMaterial3D.new()
+	_hit_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_hit_overlay_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_hit_overlay_mat.albedo_color = Color(1.0, 0.92, 0.78, 0.0)
 
 	# Grao-General Dom Henrique luta A CAVALO com Aura de Fama Roxo-Imperial & Ouro!
 	if role == "dom_henrique":
@@ -830,6 +839,17 @@ func step_ai(
 
 	attack_timer = maxf(0.0, attack_timer - delta)
 	hit_flash_timer = maxf(0.0, hit_flash_timer - delta)
+	if _hit_overlay_timer > 0.0:
+		_hit_overlay_timer -= delta
+		if _hit_overlay_timer <= 0.0:
+			_apply_unit_overlay(rig_root, null)
+		elif _hit_overlay_mat != null:
+			_hit_overlay_mat.albedo_color.a = clampf(_hit_overlay_timer / 0.12, 0.0, 1.0) * 0.62
+	if rig_root and alive:
+		_hit_recoil_pitch = lerpf(_hit_recoil_pitch, 0.0, clampf(delta * 15.0, 0.0, 1.0))
+		_hit_recoil_roll = lerpf(_hit_recoil_roll, 0.0, clampf(delta * 15.0, 0.0, 1.0))
+		rig_root.rotation.x = _hit_recoil_pitch
+		rig_root.rotation.z = _hit_recoil_roll
 	swing_anim = maxf(0.0, swing_anim - delta * 4.8)
 	boss_feint_cd = maxf(0.0, boss_feint_cd - delta)
 	strategist_taunt_cd = maxf(0.0, strategist_taunt_cd - delta)
@@ -1469,8 +1489,20 @@ func take_damage(amount: float, from_pos: Vector3, break_guard := false, kb_mult
 
 	hp -= final_dmg
 	hit_flash_timer = 0.22
+	# Flash emissivo real e recuo corporal no modelo 3D ao levar impacto!
+	if dir_blocked or shield_blocked:
+		_trigger_unit_hit_flash(Color(0.65, 0.85, 1.0, 0.50), 0.10)
+		_hit_recoil_pitch = -0.14
+	elif broke_shield or is_crit:
+		_trigger_unit_hit_flash(Color(1.0, 0.86, 0.30, 0.68), 0.15)
+		_hit_recoil_pitch = -0.34
+		_hit_recoil_roll = randf_range(-0.22, 0.22)
+	else:
+		_trigger_unit_hit_flash(Color(1.0, 0.94, 0.86, 0.62), 0.12)
+		_hit_recoil_pitch = -0.24 if not is_boss_role() else -0.14
+		_hit_recoil_roll = randf_range(-0.16, 0.16)
 	if not windup_active:
-		_play_unit_anim("hit", 0.06, 0.22, true)
+		_play_unit_anim("hit", 0.05, 0.22, true)
 
 	# Chefes ageis/marciais punem spam de ataques leves com FINTA + Passo Lateral + Contra-Estocada!
 	if role in ["alferes", "captain_duarte", "dona_catarina"] and alive and stagger_timer <= 0.0 and not windup_active:
@@ -1501,6 +1533,8 @@ func take_damage(amount: float, from_pos: Vector3, break_guard := false, kb_mult
 
 	if hp <= 0.0:
 		alive = false
+		_hit_overlay_timer = 0.0
+		_apply_unit_overlay(rig_root, null)
 		_cancel_windup()
 		_hide_combat_markers_on_death()
 		_play_unit_anim("death", 0.08, 99.0, true)
@@ -1517,3 +1551,20 @@ func take_damage(amount: float, from_pos: Vector3, break_guard := false, kb_mult
 		"boss_feint": did_feint,
 		"marked": was_marked,
 	}
+
+
+func _trigger_unit_hit_flash(col: Color, dur: float) -> void:
+	if _hit_overlay_mat == null:
+		return
+	_hit_overlay_mat.albedo_color = col
+	_hit_overlay_timer = maxf(_hit_overlay_timer, dur)
+	_apply_unit_overlay(rig_root, _hit_overlay_mat)
+
+
+func _apply_unit_overlay(node: Node, mat: Material) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_overlay = mat
+	for ch in node.get_children():
+		_apply_unit_overlay(ch, mat)

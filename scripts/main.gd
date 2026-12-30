@@ -30,6 +30,7 @@ var cam_pitch := 0.22
 var mouse_sensitivity := 0.0038
 var cam_rot_speed := 1.85
 var cam_shake := 0.0
+var cam_fov_punch := 0.0
 var hit_stop_timer := 0.0
 var menu_drift := 0.0
 var showcase_yaw := PI - 0.72
@@ -265,7 +266,11 @@ func _connect_signals() -> void:
 	)
 	cutscene.shake_requested.connect(func(a: float) -> void: cam_shake = maxf(cam_shake, a))
 	director.hit_stop_requested.connect(func(d: float) -> void: hit_stop_timer = minf(0.14, maxf(hit_stop_timer, d)))
-	director.camera_shake_requested.connect(func(a: float) -> void: cam_shake = maxf(cam_shake, a))
+	director.camera_shake_requested.connect(func(a: float) -> void:
+		cam_shake = maxf(cam_shake, a)
+		if a >= 0.42:
+			cam_fov_punch = maxf(cam_fov_punch, minf(4.8, a * 5.2))
+	)
 	director.damage_flash_requested.connect(func(s: float) -> void: hud.trigger_damage_flash(s))
 	director.hero_downed_decision.connect(func(info: Dictionary) -> void:
 		hero.set_block_held(false)
@@ -582,6 +587,34 @@ func _get_valid_lock_target() -> VauUnit:
 	return lock_target
 
 
+func _get_attack_aim_target() -> VauUnit:
+	var lt := _get_valid_lock_target()
+	if lt != null:
+		return lt
+	# Assistencia suave de mira em combate livre: evita golpes frustrantes no vento!
+	var cam_fwd := -camera.global_transform.basis.z
+	cam_fwd.y = 0.0
+	cam_fwd = cam_fwd.normalized() if cam_fwd.length() > 0.05 else hero.forward_dir
+	var best: VauUnit = null
+	var best_score := 999.0
+	for e in director.enemies:
+		if not is_instance_valid(e) or not e.alive or e.hidden_in_woods:
+			continue
+		var diff := e.global_position - hero.global_position
+		diff.y = 0.0
+		var d := diff.length()
+		if d > 5.4:
+			continue
+		var dot := cam_fwd.dot(diff.normalized()) if d > 0.05 else 1.0
+		if dot < -0.15 and d > 2.2:
+			continue
+		var score := d - dot * 2.2
+		if score < best_score:
+			best_score = score
+			best = e
+	return best
+
+
 func _clear_lock_target() -> void:
 	if is_instance_valid(lock_target):
 		lock_target.set_locked_on(false)
@@ -726,7 +759,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not ek.pressed and director.is_battle_active() and not is_paused:
 			if kc == KEY_E or kc == KEY_K:
 				if hero.charging_heavy:
-					hero.release_heavy_attack(_get_valid_lock_target())
+					hero.release_heavy_attack(_get_attack_aim_target())
 				return
 
 		if ek.pressed and not ek.echo:
@@ -741,17 +774,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif kc == KEY_M:
 				audio.set_muted(not audio.muted)
 				hud.sync_options(audio.master_volume, audio.muted, mouse_sensitivity / 0.0038, terrain.is_greybox)
-			elif kc == KEY_G:
+			elif kc == KEY_F9:
 				terrain.set_greybox_mode(not terrain.is_greybox)
 				hud.sync_options(audio.master_volume, audio.muted, mouse_sensitivity / 0.0038, terrain.is_greybox)
 			elif director.is_battle_active() and not is_paused and not director.awaiting_revive_choice:
 				if kc == KEY_J:
-					hero.try_light_attack(_get_valid_lock_target())
+					hero.try_light_attack(_get_attack_aim_target())
 				elif kc == KEY_E or kc == KEY_K:
 					if not hero.try_directional_parry(_get_valid_lock_target()):
 						hero.begin_heavy_charge()
 				elif kc == KEY_F:
-					hero.try_guard_break(_get_valid_lock_target())
+					hero.try_guard_break(_get_attack_aim_target())
 				elif kc == KEY_G:
 					director.toggle_squad_focus_order(_get_valid_lock_target())
 				elif kc == KEY_Q:
@@ -787,7 +820,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if not cursor_free:
 			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-				hero.try_light_attack(_get_valid_lock_target())
+				hero.try_light_attack(_get_attack_aim_target())
 			elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 				if hero.can_feint():
 					hero.try_feint()
@@ -803,7 +836,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					if not hero.try_directional_parry(_get_valid_lock_target()):
 						hero.begin_heavy_charge()
 				elif hero.charging_heavy:
-					hero.release_heavy_attack(_get_valid_lock_target())
+					hero.release_heavy_attack(_get_attack_aim_target())
 
 
 func _handle_tactical_ground_click(screen_pos: Vector2) -> void:
@@ -939,33 +972,37 @@ func _update_battle_camera(delta: float) -> void:
 			var desired_yaw := atan2(-to_t.x, -to_t.z)
 			cam_yaw = lerp_angle(cam_yaw, desired_yaw, clampf(delta * 7.5, 0.0, 1.0))
 
-	# Camera proxima sobre o ombro direito (ajustada a escala dos guerreiros 3D: estilo For Honor / Smash + Grab)
-	var desired_fov := 56.0 if hero.is_mounted else (50.0 if has_lock else 54.0)
-	camera.fov = lerpf(camera.fov, desired_fov, clampf(delta * 6.5, 0.0, 1.0))
+	# Camera proxima sobre o ombro direito com FOV dinamico (corrida, carga, duelo e punch de impacto)
+	cam_fov_punch = lerpf(cam_fov_punch, 0.0, clampf(delta * 9.5, 0.0, 1.0))
+	var run_fov_add := clampf((hero.move_velocity.length() - 3.0) * 0.65, 0.0, 3.2) if not has_lock else 0.0
+	var charge_fov_sub := hero.get_heavy_charge_ratio() * 4.8
+	var desired_fov := (58.0 if hero.is_mounted else (50.0 if has_lock else 55.0)) + run_fov_add - charge_fov_sub + cam_fov_punch
+	camera.fov = lerpf(camera.fov, clampf(desired_fov, 44.0, 64.0), clampf(delta * 8.5, 0.0, 1.0))
 
 	var cam_fwd := Vector3(-sin(cam_yaw), 0.0, -cos(cam_yaw)).normalized()
 	var cam_right := Vector3(cos(cam_yaw), 0.0, -sin(cam_yaw)).normalized()
 
-	var target := hero.global_position + Vector3(0.0, 2.35 if hero.is_mounted else (1.82 if has_lock else 1.85), 0.0)
-	var cam_dist := 7.6 if hero.is_mounted else (clampf(4.75 + duel_dist * 0.22, 4.95, 6.40) if has_lock else 6.15)
-	var shoulder_shift := 1.15 if hero.is_mounted else (1.95 if has_lock else 1.15)
-	var pitch_use := (0.20 if not hero.is_mounted else 0.25) if has_lock else clampf(cam_pitch, 0.08, 0.56)
+	var target := hero.global_position + Vector3(0.0, 2.35 if hero.is_mounted else (1.80 if has_lock else 1.88), 0.0)
+	var cam_dist := 7.8 if hero.is_mounted else (clampf(5.05 + duel_dist * 0.22, 5.15, 6.55) if has_lock else 6.55)
+	var shoulder_shift := 1.05 if hero.is_mounted else (1.85 if has_lock else 1.05)
+	var pitch_use := (0.21 if not hero.is_mounted else 0.25) if has_lock else clampf(cam_pitch, 0.08, 0.54)
 
 	var horiz := cos(pitch_use) * cam_dist
 	var vert := sin(pitch_use) * cam_dist
 	var offset := (-cam_fwd * horiz) + Vector3(0.0, vert, 0.0) + (cam_right * shoulder_shift)
 	var desired := target + offset
-	desired.y = maxf(desired.y, VauTerrain.get_height(desired.x, desired.z) + 0.95)
+	desired.y = maxf(desired.y, VauTerrain.get_height(desired.x, desired.z) + 1.05)
 
-	cam_shake = maxf(0.0, cam_shake - delta * 2.2)
-	var shake := Vector3(randf_range(-1.0, 1.0), randf_range(-0.6, 0.6), randf_range(-1.0, 1.0)) * cam_shake * 0.42
+	cam_shake = maxf(0.0, cam_shake - delta * 3.4)
+	var shake_pow := cam_shake * cam_shake
+	var shake := Vector3(randf_range(-1.0, 1.0), randf_range(-0.65, 0.65), randf_range(-0.8, 0.8)) * shake_pow * 0.48
 
-	camera.global_position = camera.global_position.lerp(desired, clampf(delta * 13.5, 0.0, 1.0)) + shake
-	var look_pt := target + (cam_right * (shoulder_shift * 0.62)) + (cam_fwd * 4.8)
+	camera.global_position = camera.global_position.lerp(desired, clampf(delta * 14.0, 0.0, 1.0)) + shake
+	var look_pt := target + (cam_right * (shoulder_shift * 0.52)) + (cam_fwd * 5.2)
 	if has_lock:
-		var enemy_chest := valid_lock.global_position + Vector3(0.0, 2.35 if valid_lock.is_mounted_boss else 1.65, 0.0)
-		var hero_side := target + cam_right * 0.72
-		look_pt = hero_side.lerp(enemy_chest, 0.76) + cam_right * 0.30
+		var enemy_chest := valid_lock.global_position + Vector3(0.0, 2.35 if valid_lock.is_mounted_boss else 1.62, 0.0)
+		var hero_side := target + cam_right * 0.65
+		look_pt = hero_side.lerp(enemy_chest, 0.76) + cam_right * 0.26
 	camera.look_at(look_pt, Vector3.UP)
 
 
@@ -1062,12 +1099,14 @@ func _step_autotest(dt: float) -> void:
 		_save_shot("04_camera_livre_esquadrao.png")
 		campaign.rank_id = "cabo"
 		_launch_battle("1.3")
-		# Testa movimento para tras: corpo fica olhando para a camera (cam_yaw) com animacao walk_back
+		# Testa movimento natural livre (gira na direcao do movimento) e recuo tatico em guarda/duelo!
 		cam_yaw = 0.0
+		hero.set_block_held(true)
 		var z_before := hero.global_position.z
 		for _i in range(18):
 			hero.step_control(0.03, Vector2(0.0, 1.0), cam_yaw, null)
-		var back_ok := (hero.global_position.z > z_before + 1.5) and (absf(hero.rotation.y) < 0.05) and (hero._cur_anim_state == "walk_back")
+		var back_ok := (hero.global_position.z > z_before + 0.8) and (absf(hero.rotation.y) < 0.08) and (hero._cur_anim_state == "walk_back")
+		hero.set_block_held(false)
 		print("BACKPEDAL_CHECK ok=%s dz=%.2f yaw=%.3f anim=%s" % [str(back_ok), hero.global_position.z - z_before, hero.rotation.y, hero._cur_anim_state])
 		# Reproduz o bug exato da 1.3: trava mira no Capitao Duarte, mata ele e espera >2.2s (apos queue_free em 1.8s)
 		if is_instance_valid(director.active_boss):

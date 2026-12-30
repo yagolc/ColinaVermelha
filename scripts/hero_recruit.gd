@@ -73,10 +73,20 @@ var impetus := 20.0
 var max_impetus := 100.0
 var skill_cooldowns: Array[float] = [0.0, 0.0, 0.0]
 
-# Movimento, Bloqueio, Parry e Contra-Ataque (Riposte)
+# Movimento, Inercia, Passada Suave, Fila de Comandos (Input Buffer) e Defesa
 var forward_dir := Vector3(0.0, 0.0, -1.0)
-var move_speed := 6.8
+var move_speed := 7.2
+var move_velocity := Vector3.ZERO
+var lunge_vel := Vector3.ZERO
 var in_mud := false
+var _input_buffer_action := ""
+var _input_buffer_timer := 0.0
+var _buffered_heavy_ratio := 0.0
+var _hit_overlay_mat: StandardMaterial3D = null
+var _hit_overlay_timer := 0.0
+var _slash_dir_sign := 1.0
+var _slash_start_yaw := 0.0
+var _slash_sweep_total := 2.4
 
 # Cadencia de golpe (pequeno windup real antes do impacto para peso marcial)
 var pending_attack_timer := 0.0
@@ -165,20 +175,20 @@ func get_weapon_profile(style: String = weapon_style) -> Dictionary:
 				"name": "Alabarda / Lanca Longa",
 				"passive_name": "Alcance Dominante",
 				"passive_desc": "Acertar com a ponta da haste da +25% dano e interrompe golpes inimigos antes de encostarem.",
-				"dmg": [25.0, 30.0, 41.0],
-				"heavy_dmg": 56.0,
-				"radius": 5.0,
-				"heavy_radius": 5.4,
-				"arc_dot": 0.12,
-				"cd": [0.56, 0.58, 0.76],
-				"heavy_cd": 0.94,
-				"windup": 0.15,
-				"heavy_windup": 0.21,
-				"light_stam": 12.0,
-				"parry_win": 0.28,
-				"block_mult": 0.30,
-				"block_stam": 17.0,
-				"speed_mult": 0.97,
+				"dmg": [30.0, 36.0, 48.0],
+				"heavy_dmg": 64.0,
+				"radius": 5.1,
+				"heavy_radius": 5.5,
+				"arc_dot": 0.08,
+				"cd": [0.46, 0.48, 0.64],
+				"heavy_cd": 0.80,
+				"windup": 0.12,
+				"heavy_windup": 0.17,
+				"light_stam": 10.0,
+				"parry_win": 0.30,
+				"block_mult": 0.28,
+				"block_stam": 15.0,
+				"speed_mult": 0.99,
 				"skills": [
 					{
 						"id": "halberd_sweep",
@@ -220,20 +230,20 @@ func get_weapon_profile(style: String = weapon_style) -> Dictionary:
 				"name": "Montante (Espadao)",
 				"passive_name": "Furia Inabalavel",
 				"passive_desc": "Golpes fortes e Skills tem Hiper-Armadura (nao sao interrompidos) e abates causam choque de medo.",
-				"dmg": [34.0, 40.0, 54.0],
-				"heavy_dmg": 76.0,
-				"radius": 4.4,
-				"heavy_radius": 5.0,
-				"arc_dot": 0.05,
-				"cd": [0.66, 0.70, 0.90],
-				"heavy_cd": 1.08,
-				"windup": 0.19,
-				"heavy_windup": 0.25,
-				"light_stam": 14.0,
-				"parry_win": 0.25,
-				"block_mult": 0.34,
-				"block_stam": 18.0,
-				"speed_mult": 0.92,
+				"dmg": [40.0, 48.0, 64.0],
+				"heavy_dmg": 88.0,
+				"radius": 4.6,
+				"heavy_radius": 5.2,
+				"arc_dot": 0.0,
+				"cd": [0.54, 0.58, 0.76],
+				"heavy_cd": 0.90,
+				"windup": 0.15,
+				"heavy_windup": 0.20,
+				"light_stam": 12.0,
+				"parry_win": 0.28,
+				"block_mult": 0.32,
+				"block_stam": 16.0,
+				"speed_mult": 0.95,
 				"skills": [
 					{
 						"id": "great_breaker",
@@ -274,21 +284,21 @@ func get_weapon_profile(style: String = weapon_style) -> Dictionary:
 			return {
 				"name": "Espada e Escudo",
 				"passive_name": "Mestre do Aparar",
-				"passive_desc": "Maior janela de Parry (0.36s); aparar perfeito recupera +48 Folego e sobe +14 Moral aliada.",
-				"dmg": [22.0, 26.0, 36.0],
-				"heavy_dmg": 48.0,
-				"radius": 3.6,
-				"heavy_radius": 4.1,
-				"arc_dot": 0.18,
-				"cd": [0.44, 0.46, 0.62],
-				"heavy_cd": 0.82,
-				"windup": 0.11,
-				"heavy_windup": 0.17,
-				"light_stam": 10.0,
-				"parry_win": 0.36,
-				"block_mult": 0.14,
-				"block_stam": 12.0,
-				"speed_mult": 1.04,
+				"passive_desc": "Maior janela de Parry (0.38s); aparar perfeito recupera +48 Folego e sobe +14 Moral aliada.",
+				"dmg": [27.0, 32.0, 44.0],
+				"heavy_dmg": 58.0,
+				"radius": 3.8,
+				"heavy_radius": 4.3,
+				"arc_dot": 0.12,
+				"cd": [0.36, 0.38, 0.52],
+				"heavy_cd": 0.68,
+				"windup": 0.09,
+				"heavy_windup": 0.14,
+				"light_stam": 8.5,
+				"parry_win": 0.38,
+				"block_mult": 0.12,
+				"block_stam": 10.0,
+				"speed_mult": 1.06,
 				"skills": [
 					{
 						"id": "sword_bash",
@@ -522,20 +532,16 @@ func set_weapon_style(style: String) -> void:
 
 	if not slash_arc or not is_instance_valid(slash_arc):
 		slash_arc = MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = 1.55
-		torus.outer_radius = 2.45
-		torus.rings = 18
-		torus.ring_segments = 8
-		slash_arc.mesh = torus
+		slash_arc.mesh = _build_slash_blade_mesh(1.35, 2.55, 145.0, 18)
 		slash_mat = StandardMaterial3D.new()
-		slash_mat.albedo_color = Color(1.0, 0.85, 0.28, 0.85)
+		slash_mat.albedo_color = Color(1.0, 0.94, 0.72, 0.88)
 		slash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		slash_mat.emission_enabled = true
-		slash_mat.emission = Color(1.0, 0.78, 0.20)
-		slash_mat.emission_energy_multiplier = 2.2
+		slash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		slash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		slash_mat.vertex_color_use_as_albedo = true
+		slash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		slash_arc.material_override = slash_mat
-		slash_arc.position = Vector3(0.0, 1.3, -1.0)
+		slash_arc.position = Vector3(0.0, 1.32, -0.35)
 		slash_arc.visible = false
 		slash_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(slash_arc)
@@ -543,22 +549,27 @@ func set_weapon_style(style: String) -> void:
 	if not thrust_fx or not is_instance_valid(thrust_fx):
 		thrust_fx = MeshInstance3D.new()
 		var cone := CylinderMesh.new()
-		cone.top_radius = 0.04
-		cone.bottom_radius = 0.42
-		cone.height = 3.6
+		cone.top_radius = 0.02
+		cone.bottom_radius = 0.24
+		cone.height = 3.4
 		thrust_fx.mesh = cone
 		thrust_mat = StandardMaterial3D.new()
-		thrust_mat.albedo_color = Color(1.0, 0.94, 0.45, 0.86)
+		thrust_mat.albedo_color = Color(1.0, 0.96, 0.75, 0.82)
 		thrust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		thrust_mat.emission_enabled = true
-		thrust_mat.emission = Color(1.0, 0.90, 0.32)
-		thrust_mat.emission_energy_multiplier = 2.8
+		thrust_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		thrust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		thrust_fx.material_override = thrust_mat
 		thrust_fx.rotation_degrees.x = -90.0
-		thrust_fx.position = Vector3(0.0, 1.25, -2.2)
+		thrust_fx.position = Vector3(0.0, 1.28, -2.1)
 		thrust_fx.visible = false
 		thrust_fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(thrust_fx)
+
+	if _hit_overlay_mat == null:
+		_hit_overlay_mat = StandardMaterial3D.new()
+		_hit_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hit_overlay_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_hit_overlay_mat.albedo_color = Color(1.0, 0.35, 0.25, 0.0)
 
 	if not parry_ring or not is_instance_valid(parry_ring):
 		parry_ring = MeshInstance3D.new()
@@ -599,6 +610,80 @@ func set_weapon_style(style: String) -> void:
 		aura_ring.visible = false
 		aura_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(aura_ring)
+
+
+func _build_slash_blade_mesh(inner_r: float, outer_r: float, arc_deg: float, segs: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half_rad := deg_to_rad(arc_deg * 0.5)
+	for i in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var a0 := lerpf(-half_rad, half_rad, t0)
+		var a1 := lerpf(-half_rad, half_rad, t1)
+		# Largura afina nas pontas (crescente de lamina afiada)
+		var w0 := sin(t0 * PI)
+		var w1 := sin(t1 * PI)
+		var r_in0 := lerpf(outer_r * 0.92, inner_r, pow(w0, 0.72))
+		var r_in1 := lerpf(outer_r * 0.92, inner_r, pow(w1, 0.72))
+		var r_out0 := outer_r * (0.94 + 0.06 * w0)
+		var r_out1 := outer_r * (0.94 + 0.06 * w1)
+		# Cauda esmaece para tras, ponta na frente brilha forte
+		var alpha0 := pow(t0, 1.35) * (0.20 + 0.80 * w0)
+		var alpha1 := pow(t1, 1.35) * (0.20 + 0.80 * w1)
+		var p_in0 := Vector3(sin(a0) * r_in0, 0.0, -cos(a0) * r_in0)
+		var p_out0 := Vector3(sin(a0) * r_out0, 0.0, -cos(a0) * r_out0)
+		var p_in1 := Vector3(sin(a1) * r_in1, 0.0, -cos(a1) * r_in1)
+		var p_out1 := Vector3(sin(a1) * r_out1, 0.0, -cos(a1) * r_out1)
+		var c_in0 := Color(1.0, 1.0, 1.0, alpha0 * 0.08)
+		var c_out0 := Color(1.0, 1.0, 1.0, alpha0)
+		var c_in1 := Color(1.0, 1.0, 1.0, alpha1 * 0.08)
+		var c_out1 := Color(1.0, 1.0, 1.0, alpha1)
+
+		st.set_color(c_in0)
+		st.add_vertex(p_in0)
+		st.set_color(c_out0)
+		st.add_vertex(p_out0)
+		st.set_color(c_out1)
+		st.add_vertex(p_out1)
+
+		st.set_color(c_in0)
+		st.add_vertex(p_in0)
+		st.set_color(c_out1)
+		st.add_vertex(p_out1)
+		st.set_color(c_in1)
+		st.add_vertex(p_in1)
+	return st.commit()
+
+
+func _set_hit_overlay(col: Color, dur: float) -> void:
+	if _hit_overlay_mat == null:
+		return
+	_hit_overlay_mat.albedo_color = col
+	_hit_overlay_timer = maxf(_hit_overlay_timer, dur)
+	_apply_overlay_recursive(rig_root, _hit_overlay_mat)
+
+
+func _apply_overlay_recursive(node: Node, mat: Material) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_overlay = mat
+	for ch in node.get_children():
+		_apply_overlay_recursive(ch, mat)
+
+
+func apply_lunge(dir: Vector3, speed: float) -> void:
+	var d := dir
+	d.y = 0.0
+	if d.length() > 0.05:
+		lunge_vel = d.normalized() * speed
+
+
+func queue_combat_input(action: String, heavy_ratio := 0.0) -> void:
+	_input_buffer_action = action
+	_input_buffer_timer = 0.22
+	_buffered_heavy_ratio = heavy_ratio
 
 
 func reset_for_battle(pos: Vector3, p_difficulty := "padrao", bonus_stamina := 0.0, bonus_impetus := 0.0) -> void:
@@ -645,6 +730,12 @@ func reset_for_battle(pos: Vector3, p_difficulty := "padrao", bonus_stamina := 0
 	attack_cooldown = 0.0
 	pending_attack_timer = 0.0
 	pending_attack_payload.clear()
+	move_velocity = Vector3.ZERO
+	lunge_vel = Vector3.ZERO
+	_input_buffer_action = ""
+	_input_buffer_timer = 0.0
+	_hit_overlay_timer = 0.0
+	_apply_overlay_recursive(rig_root, null)
 	combo_step = 0
 	horse_trample_cd = 0.0
 	hoof_sfx_timer = 0.0
@@ -869,6 +960,8 @@ func try_guard_break(lock_target: Node3D = null) -> bool:
 
 	# 2) Quebra de Guarda ofensiva (empurrao que abre guarda e pune esquiva!)
 	if gb_cooldown > 0.0 or attack_cooldown > 0.0 or stamina < 12.0:
+		if attack_cooldown > 0.0 and attack_cooldown <= 0.22:
+			queue_combat_input("guard_break")
 		return false
 	is_blocking = false
 	charging_heavy = false
@@ -877,16 +970,16 @@ func try_guard_break(lock_target: Node3D = null) -> bool:
 	pending_attack_payload.clear()
 	spend_stamina(14.0)
 	_face_target(lock_target)
-	gb_cooldown = 0.95
-	attack_cooldown = 0.50
-	global_position = VauTerrain.clamp_to_map(global_position + forward_dir * 0.95)
-	_play_glb_anim("attack", 0.06, 0.34, true)
+	gb_cooldown = 0.85
+	attack_cooldown = 0.44
+	apply_lunge(forward_dir, 8.2)
+	_play_glb_anim("attack", 0.06, 0.30, true)
 	trigger_duel_feedback("QUEBRA!", 0.55)
 	guard_break_performed.emit({
 		"origin": global_position,
 		"forward": forward_dir,
 		"target": lock_target,
-		"radius": 3.4,
+		"radius": 3.5,
 	})
 	return true
 
@@ -1058,17 +1151,44 @@ func step_control(delta: float, input_vec: Vector2, cam_yaw: float, lock_target:
 	thrust_anim = maxf(0.0, thrust_anim - delta * 4.5)
 	skill_anim = maxf(0.0, skill_anim - delta * 3.1)
 	hit_flash = maxf(0.0, hit_flash - delta)
+	if _hit_overlay_timer > 0.0:
+		_hit_overlay_timer -= delta
+		if _hit_overlay_timer <= 0.0:
+			_apply_overlay_recursive(rig_root, null)
+		elif _hit_overlay_mat != null:
+			_hit_overlay_mat.albedo_color.a = clampf(_hit_overlay_timer / 0.14, 0.0, 1.0) * 0.55
 
-	# Efeitos visuais de corte / estocada
+	# Processa Fila de Comandos (Input Buffer) assim que a janela abre!
+	if _input_buffer_timer > 0.0:
+		_input_buffer_timer = maxf(0.0, _input_buffer_timer - delta)
+		if _input_buffer_timer <= 0.0:
+			_input_buffer_action = ""
+		elif attack_cooldown <= 0.0 and dash_timer <= 0.05 and guard_break_timer <= 0.0 and whirlwind_timer <= 0.0:
+			var act := _input_buffer_action
+			var h_ratio := _buffered_heavy_ratio
+			_input_buffer_action = ""
+			_input_buffer_timer = 0.0
+			if act == "light":
+				try_light_attack(lock_target)
+			elif act == "heavy":
+				try_heavy_attack(h_ratio, lock_target)
+			elif act == "guard_break":
+				try_guard_break(lock_target)
+
+	# Efeitos visuais de corte em meia-lua afiada / estocada
 	var fx_y_off := 0.85 if is_mounted else 0.0
 	if slash_timer > 0.0:
-		slash_timer -= delta
+		var max_dur := 0.28 if slash_kind in ["heavy", "spin"] else 0.21
+		slash_timer = maxf(0.0, slash_timer - delta)
+		var prog := clampf(1.0 - (slash_timer / max_dur), 0.0, 1.0)
 		if slash_kind == "thrust":
 			if thrust_fx:
 				thrust_fx.visible = true
-				thrust_fx.position.y = 1.25 + fx_y_off
-				var ts := 1.0 + (0.24 - slash_timer) * 1.4
-				thrust_fx.scale = Vector3(1.0, ts, 1.0)
+				thrust_fx.position = Vector3(0.0, 1.28 + fx_y_off, -1.5 - prog * 1.4)
+				var ts := 0.85 + sin(prog * PI) * 0.45
+				thrust_fx.scale = Vector3(1.1 - prog * 0.45, ts, 1.1 - prog * 0.45)
+				if thrust_mat:
+					thrust_mat.albedo_color.a = (1.0 - prog) * 0.88
 			if slash_arc:
 				slash_arc.visible = false
 		else:
@@ -1076,11 +1196,18 @@ func step_control(delta: float, input_vec: Vector2, cam_yaw: float, lock_target:
 				thrust_fx.visible = false
 			if slash_arc:
 				slash_arc.visible = true
-				slash_arc.position.y = 1.3 + fx_y_off
-				slash_arc.rotation.y += delta * (19.0 if slash_kind == "spin" else 14.0)
-				var base_r := 1.55 if slash_kind in ["heavy", "spin"] else 1.05
-				var s_scale := base_r + (0.24 - slash_timer) * 1.6
-				slash_arc.scale = Vector3(s_scale, 0.30 if slash_kind == "heavy" else 0.22, s_scale)
+				slash_arc.position = Vector3(0.0, 1.32 + fx_y_off, -0.35)
+				var eased := 1.0 - pow(1.0 - prog, 2.4)
+				slash_arc.rotation.y = _slash_start_yaw + _slash_dir_sign * _slash_sweep_total * eased
+				var base_r := 1.32 if slash_kind in ["heavy", "spin"] else 1.04
+				if weapon_style == "halberd":
+					base_r *= 1.22
+				elif weapon_style == "greatsword":
+					base_r *= 1.15
+				var s_scale := base_r * (0.86 + eased * 0.28)
+				slash_arc.scale = Vector3(s_scale, 1.0, s_scale)
+				if slash_mat:
+					slash_mat.albedo_color.a = sin(minf(1.0, prog * 1.25) * PI) * (0.94 if slash_kind == "heavy" else 0.82)
 	else:
 		if slash_arc:
 			slash_arc.visible = false
@@ -1162,10 +1289,11 @@ func step_control(delta: float, input_vec: Vector2, cam_yaw: float, lock_target:
 	var has_lock: bool = is_instance_valid(lock_target) and bool(lock_target.get("alive"))
 	lock_duel_active = has_lock and (not is_mounted)
 	var is_moving := move_dir.length() > 0.05 and whirlwind_timer <= 0.0
+	var strafe_facing := has_lock or is_blocking or charging_heavy or brace_timer > 0.0
 
-	# Orientacao tatica alinhada a camera (ou ao alvo travado):
-	# O heroi permanece sempre de frente para a direcao da camera, recuando de costas ao apertar [S]
-	# e andando lateralmente em [A]/[D] sem dar as costas ao inimigo!
+	# Orientacao fluida:
+	# - Com mira travada [Q] ou bloqueio/carga: corpo fica de frente para o inimigo/camera (strafe + backpedal tatico).
+	# - Livre fora do duelo: gira naturalmente na direcao do movimento WASD (como For Honor / Ghost of Tsushima / Souls)!
 	if whirlwind_timer <= 0.0:
 		if has_lock:
 			var to_t := lock_target.global_position - global_position
@@ -1174,9 +1302,13 @@ func step_control(delta: float, input_vec: Vector2, cam_yaw: float, lock_target:
 				forward_dir = to_t.normalized()
 				var lock_yaw := atan2(-forward_dir.x, -forward_dir.z)
 				rotation.y = lerp_angle(rotation.y, lock_yaw, clampf(delta * 16.0, 0.0, 1.0))
-		else:
+		elif is_blocking or charging_heavy or brace_timer > 0.0:
 			forward_dir = cam_fwd
-			rotation.y = lerp_angle(rotation.y, cam_yaw, clampf(delta * 16.0, 0.0, 1.0))
+			rotation.y = lerp_angle(rotation.y, cam_yaw, clampf(delta * 15.0, 0.0, 1.0))
+		elif is_moving and pending_attack_timer <= 0.0 and attack_cooldown <= 0.14:
+			var desired_yaw := atan2(-move_dir.x, -move_dir.z)
+			rotation.y = lerp_angle(rotation.y, desired_yaw, clampf(delta * 13.5, 0.0, 1.0))
+			forward_dir = Vector3(-sin(rotation.y), 0.0, -cos(rotation.y)).normalized()
 
 	var right_dir := Vector3(-forward_dir.z, 0.0, forward_dir.x)
 	var move_fwd_dot := move_dir.dot(forward_dir) if is_moving else 0.0
@@ -1185,47 +1317,59 @@ func step_control(delta: float, input_vec: Vector2, cam_yaw: float, lock_target:
 	var spd := move_speed * float(prof["speed_mult"]) * move_speed_mult * warcry_spd_mult
 	if is_mounted:
 		if in_mud:
-			# Cavalo sofre na lama, amenizado por Marcha Bruta (terrain_slow_mult = 0.5)
 			spd *= lerpf(1.0, 0.54, terrain_slow_mult)
 		else:
 			spd *= 1.56 * eff_terrain_mult
 	else:
 		spd *= eff_terrain_mult
 
-	# Ajuste cadenciado de passo ao recuar de costas ou andar de lado mantendo guarda frontal
-	if is_moving:
+	if is_moving and strafe_facing:
 		if move_fwd_dot < -0.35:
-			spd *= 0.64 if is_mounted else 0.80
+			spd *= 0.68 if is_mounted else 0.84
 		elif absf(move_side_dot) > absf(move_fwd_dot) + 0.15:
-			spd *= 0.86 if is_mounted else 0.92
+			spd *= 0.88 if is_mounted else 0.94
 
 	if active_formation == "wedge":
 		spd *= 1.10
 	elif active_formation == "shieldwall":
-		spd *= 0.90
+		spd *= 0.92
 	elif active_formation == "pincer":
 		spd *= 1.06
 	if is_blocking or charging_heavy:
-		spd *= 0.46
+		spd *= 0.50
 	if pending_attack_timer > 0.0:
-		spd *= 0.38
+		spd *= 0.42
 	if brace_timer > 0.0:
-		spd *= 0.22
+		spd *= 0.25
 	if wounded_level > 0:
-		spd *= maxf(0.84, 1.0 - float(wounded_level) * 0.06)
+		spd *= maxf(0.86, 1.0 - float(wounded_level) * 0.05)
 
+	# Passada suave de ataque/habilidade (sem teleporte seco em 1 quadro!)
+	if lunge_vel.length() > 0.08:
+		global_position += lunge_vel * delta
+		lunge_vel = lunge_vel.lerp(Vector3.ZERO, clampf(delta * 11.5, 0.0, 1.0))
+	else:
+		lunge_vel = Vector3.ZERO
+
+	# Aceleracao e desaceleracao organicas
 	if dash_timer > 0.0:
 		dash_timer -= delta
-		var dash_mult := 1.88 if not in_mud else 1.38
-		global_position += dash_dir * (move_speed * dash_mult) * delta
-	elif is_moving:
-		global_position += move_dir * spd * delta
-		walk_phase += delta * spd * 1.35
-		if not uses_glb and rig_root:
-			rig_root.position.y = (1.05 if is_mounted else 0.0) + absf(sin(walk_phase)) * (0.08 if is_mounted else 0.16)
+		var dash_mult := 2.05 if not in_mud else 1.48
+		move_velocity = dash_dir * (move_speed * dash_mult)
+		global_position += move_velocity * delta
 	else:
-		if not uses_glb and rig_root:
-			rig_root.position.y = lerpf(rig_root.position.y, 1.05 if is_mounted else 0.0, clampf(delta * 10.0, 0.0, 1.0))
+		var target_vel := move_dir * spd if is_moving else Vector3.ZERO
+		var accel_k := 26.0 if is_moving else 20.0
+		move_velocity = move_velocity.lerp(target_vel, clampf(delta * accel_k, 0.0, 1.0))
+		if move_velocity.length() > 0.05:
+			global_position += move_velocity * delta
+			walk_phase += delta * move_velocity.length() * 1.35
+			if not uses_glb and rig_root:
+				rig_root.position.y = (1.05 if is_mounted else 0.0) + absf(sin(walk_phase)) * (0.08 if is_mounted else 0.16)
+		else:
+			move_velocity = Vector3.ZERO
+			if not uses_glb and rig_root:
+				rig_root.position.y = lerpf(rig_root.position.y, 1.05 if is_mounted else 0.0, clampf(delta * 10.0, 0.0, 1.0))
 
 	# Comportamento do Cavalo de Guerra: balanco de galope + Atropelo de infantaria (apenas avancando!)
 	if is_mounted and horse_node and is_instance_valid(horse_node):
@@ -1248,11 +1392,12 @@ func step_control(delta: float, input_vec: Vector2, cam_yaw: float, lock_target:
 
 	global_position = VauTerrain.clamp_to_map(global_position)
 
-	# Driver de Animacoes GLB (KayKit) com recuo de costas, strafe lateral e inclinacao da postura For Honor!
+	# Driver de Animacoes GLB (KayKit) com movimento natural, recuo tatico em duelo e inclinacao de postura!
 	if uses_glb:
 		if rig_root and whirlwind_timer <= 0.0:
 			var target_stance_yaw := 0.0
 			var target_stance_roll := 0.0
+			var target_pitch := 0.0
 			if lock_duel_active and _anim_lock_timer <= 0.05:
 				if stance_dir == "left":
 					target_stance_yaw = 0.24
@@ -1260,16 +1405,21 @@ func step_control(delta: float, input_vec: Vector2, cam_yaw: float, lock_target:
 				elif stance_dir == "right":
 					target_stance_yaw = -0.24
 					target_stance_roll = -0.08
+			elif is_moving and not strafe_facing:
+				# Leve inclinacao natural ao correr e curvar
+				target_pitch = -0.06
+				target_stance_roll = clampf(-move_side_dot * 0.10, -0.10, 0.10)
 			rig_root.rotation.y = lerp_angle(rig_root.rotation.y, target_stance_yaw, clampf(delta * 14.0, 0.0, 1.0))
-			rig_root.rotation.z = lerpf(rig_root.rotation.z, target_stance_roll, clampf(delta * 14.0, 0.0, 1.0))
+			rig_root.rotation.z = lerpf(rig_root.rotation.z, target_stance_roll, clampf(delta * 12.0, 0.0, 1.0))
+			rig_root.rotation.x = lerpf(rig_root.rotation.x, target_pitch, clampf(delta * 12.0, 0.0, 1.0))
 		if _anim_lock_timer <= 0.0:
 			var desired_anim := "idle"
 			if is_moving:
-				if move_fwd_dot < -0.35:
+				if strafe_facing and move_fwd_dot < -0.35:
 					desired_anim = "walk_back"
 				elif is_blocking or charging_heavy or brace_timer > 0.0:
 					desired_anim = "walk"
-				elif absf(move_side_dot) > absf(move_fwd_dot) + 0.15:
+				elif strafe_facing and absf(move_side_dot) > absf(move_fwd_dot) + 0.15:
 					desired_anim = "strafe_right" if move_side_dot > 0.0 else "strafe_left"
 				else:
 					desired_anim = "run"
@@ -1329,7 +1479,11 @@ func _face_target(target: Node3D) -> void:
 
 
 func try_light_attack(lock_target: Node3D = null) -> bool:
-	if not alive or guard_break_timer > 0.0 or attack_cooldown > 0.0 or whirlwind_timer > 0.0:
+	if not alive or guard_break_timer > 0.0 or whirlwind_timer > 0.0:
+		return false
+	if attack_cooldown > 0.0:
+		if attack_cooldown <= 0.24:
+			queue_combat_input("light")
 		return false
 	is_blocking = false
 	brace_timer = 0.0
@@ -1340,27 +1494,30 @@ func try_light_attack(lock_target: Node3D = null) -> bool:
 		return _execute_riposte(lock_target)
 
 	var prof := get_weapon_profile()
-	spend_stamina(float(prof.get("light_stam", 10.0)))
+	spend_stamina(float(prof.get("light_stam", 8.5)))
 	_face_target(lock_target)
 	combo_step = (combo_step % 3) + 1
-	combo_reset_timer = 1.55
+	combo_reset_timer = 1.65
 	var cds: Array = prof["cd"]
 	var dmgs: Array = prof["dmg"]
 	attack_cooldown = float(cds[combo_step - 1])
 	swing_anim = 1.0
 	slash_kind = "light"
-	slash_timer = 0.22
+	slash_timer = 0.21
 	if slash_mat:
-		slash_mat.albedo_color = Color(1.0, 0.86, 0.34, 0.82)
-		slash_mat.emission = Color(1.0, 0.80, 0.24)
+		slash_mat.albedo_color = Color(0.96, 0.94, 0.84, 0.84) if combo_step < 3 else Color(1.0, 0.84, 0.42, 0.90)
 	if slash_arc:
 		if lock_duel_active:
 			slash_arc.rotation_degrees.z = 82.0 if stance_dir == "top" else (24.0 if stance_dir == "left" else -24.0)
+			_slash_dir_sign = -1.0 if stance_dir == "right" else 1.0
 		else:
 			slash_arc.rotation_degrees.z = 16.0 if combo_step % 2 == 1 else -16.0
+			_slash_dir_sign = 1.0 if combo_step % 2 == 1 else -1.0
+		_slash_start_yaw = -_slash_dir_sign * 1.15
+		_slash_sweep_total = 2.35
 
 	var combo_anim := "attack" if combo_step == 1 else ("attack_2" if combo_step == 2 else "attack_3")
-	_play_glb_anim(combo_anim, 0.09, attack_cooldown + 0.04, true)
+	_play_glb_anim(combo_anim, 0.07, attack_cooldown * 0.92, true)
 
 	var mastery_bonus := 1.0 + float(get_mastery_level() - 1) * 0.08
 	var wounded_mult := maxf(0.76, 1.0 - float(wounded_level) * 0.10)
@@ -1368,10 +1525,10 @@ func try_light_attack(lock_target: Node3D = null) -> bool:
 	var dmg := float(dmgs[combo_step - 1]) * mastery_bonus * wounded_mult * form_mult * melee_damage_mult * warcry_dmg_mult * _get_mounted_damage_mult()
 	var rad := float(prof["radius"]) * (1.14 if combo_step == 3 else 1.0) * (1.12 if is_mounted else 1.0)
 	var arc_dot := float(prof["arc_dot"])
-	var posture_dmg := 16.0 if combo_step < 3 else 28.0
-	global_position = VauTerrain.clamp_to_map(global_position + forward_dir * 0.42)
+	var posture_dmg := 20.0 if combo_step < 3 else 34.0
+	apply_lunge(forward_dir, 5.2 if combo_step < 3 else 7.2)
 
-	pending_attack_timer = float(prof.get("windup", 0.12))
+	pending_attack_timer = float(prof.get("windup", 0.09))
 	pending_attack_payload = {
 		"kind": "light",
 		"combo_step": combo_step,
@@ -1382,7 +1539,7 @@ func try_light_attack(lock_target: Node3D = null) -> bool:
 		"damage": dmg,
 		"posture": posture_dmg,
 		"break_guard": (weapon_style == "greatsword" and combo_step == 3),
-		"knockback_mult": 1.0 if combo_step < 3 else 1.35,
+		"knockback_mult": 1.05 if combo_step < 3 else 1.48,
 		"weapon_style": weapon_style,
 		"charge_ratio": 0.0,
 		"is_mixed_finisher": false,
@@ -1393,7 +1550,11 @@ func try_light_attack(lock_target: Node3D = null) -> bool:
 
 
 func try_heavy_attack(charge_ratio := 0.0, lock_target: Node3D = null) -> bool:
-	if not alive or guard_break_timer > 0.0 or attack_cooldown > 0.0 or whirlwind_timer > 0.0:
+	if not alive or guard_break_timer > 0.0 or whirlwind_timer > 0.0:
+		return false
+	if attack_cooldown > 0.0:
+		if attack_cooldown <= 0.24:
+			queue_combat_input("heavy", charge_ratio)
 		return false
 	is_blocking = false
 	brace_timer = 0.0
@@ -1401,7 +1562,7 @@ func try_heavy_attack(charge_ratio := 0.0, lock_target: Node3D = null) -> bool:
 	if riposte_window_timer > 0.0:
 		return _execute_riposte(lock_target)
 
-	var stam_cost := lerpf(20.0, 28.0, charge_ratio)
+	var stam_cost := lerpf(18.0, 26.0, charge_ratio)
 	if stamina < 10.0:
 		return false
 	spend_stamina(stam_cost)
@@ -1414,46 +1575,49 @@ func try_heavy_attack(charge_ratio := 0.0, lock_target: Node3D = null) -> bool:
 	combo_reset_timer = 0.0
 	attack_cooldown = float(prof["heavy_cd"])
 	heavy_anim = 1.0
-	_play_glb_anim("heavy", 0.08, attack_cooldown + 0.08, true)
+	_play_glb_anim("heavy", 0.07, attack_cooldown * 0.94, true)
 
 	# Montante sempre ganha Hiper-Armadura em golpes fortes; outras armas em carga alta
-	if weapon_style == "greatsword" or charge_ratio >= 0.55:
-		hyper_armor_timer = maxf(hyper_armor_timer, 0.52)
+	if weapon_style == "greatsword" or charge_ratio >= 0.50:
+		hyper_armor_timer = maxf(hyper_armor_timer, 0.55)
 
 	slash_kind = "heavy"
-	slash_timer = 0.26
+	slash_timer = 0.28
 	if slash_mat:
-		slash_mat.albedo_color = Color(1.0, 0.54, 0.14, 0.90)
-		slash_mat.emission = Color(1.0, 0.48, 0.12)
+		slash_mat.albedo_color = Color(1.0, 0.62, 0.18, 0.94)
 	if slash_arc:
 		if lock_duel_active:
 			slash_arc.rotation_degrees.z = 84.0 if stance_dir == "top" else (26.0 if stance_dir == "left" else -26.0)
+			_slash_dir_sign = -1.0 if stance_dir == "right" else 1.0
 		else:
-			slash_arc.rotation_degrees.z = 78.0 if weapon_style == "greatsword" else 10.0
+			slash_arc.rotation_degrees.z = 78.0 if weapon_style == "greatsword" else 12.0
+			_slash_dir_sign = 1.0
+		_slash_start_yaw = -_slash_dir_sign * 1.45
+		_slash_sweep_total = 2.95
 
 	var mastery_bonus := 1.0 + float(get_mastery_level() - 1) * 0.09
 	var wounded_mult := maxf(0.76, 1.0 - float(wounded_level) * 0.10)
 	var charge_mult := 1.0 + charge_ratio * 0.65
-	var mixed_mult := 1.20 if is_mixed else 1.0
+	var mixed_mult := 1.22 if is_mixed else 1.0
 	var top_overhead_mult := 1.12 if (lock_duel_active and stance_dir == "top") else 1.0
 	var form_mult := (1.12 * charge_damage_mult) if active_formation == "wedge" else (1.0 + (charge_damage_mult - 1.0) * 0.5)
 	var dmg := float(prof["heavy_dmg"]) * mastery_bonus * wounded_mult * charge_mult * mixed_mult * top_overhead_mult * form_mult * melee_damage_mult * warcry_dmg_mult * _get_mounted_damage_mult()
 	var rad := float(prof["heavy_radius"]) * (1.12 if charge_ratio > 0.5 else 1.0) * (1.12 if is_mounted else 1.0)
-	var posture_dmg := lerpf(46.0, 78.0, charge_ratio) * (1.15 if is_mixed else 1.0)
-	global_position = VauTerrain.clamp_to_map(global_position + forward_dir * (0.85 + charge_ratio * 0.55))
+	var posture_dmg := lerpf(54.0, 86.0, charge_ratio) * (1.15 if is_mixed else 1.0)
+	apply_lunge(forward_dir, 8.8 + charge_ratio * 4.2)
 
-	pending_attack_timer = float(prof.get("heavy_windup", 0.18))
+	pending_attack_timer = float(prof.get("heavy_windup", 0.14))
 	pending_attack_payload = {
 		"kind": "heavy",
 		"combo_step": prev_combo,
 		"origin": global_position,
 		"forward": forward_dir,
 		"radius": rad,
-		"arc_dot": -0.05 if weapon_style == "halberd" else 0.05,
+		"arc_dot": -0.05 if weapon_style == "halberd" else 0.02,
 		"damage": dmg,
 		"posture": posture_dmg,
 		"break_guard": true,
-		"knockback_mult": 1.75 + charge_ratio * 0.75,
+		"knockback_mult": 1.85 + charge_ratio * 0.80,
 		"weapon_style": weapon_style,
 		"charge_ratio": charge_ratio,
 		"is_mixed_finisher": is_mixed,
@@ -1470,38 +1634,37 @@ func _execute_riposte(lock_target: Node3D) -> bool:
 	_face_target(target)
 
 	var prof := get_weapon_profile()
-	attack_cooldown = 0.42
+	attack_cooldown = 0.36
 	thrust_anim = 1.0
 	slash_kind = "thrust"
 	slash_timer = 0.24
-	invuln_timer = maxf(invuln_timer, 0.35)
-	_play_glb_anim("thrust", 0.06, 0.44, true)
+	invuln_timer = maxf(invuln_timer, 0.38)
+	_play_glb_anim("thrust", 0.05, 0.38, true)
 	if thrust_mat:
-		thrust_mat.albedo_color = Color(1.0, 0.96, 0.42, 0.92)
-		thrust_mat.emission = Color(1.0, 0.92, 0.28)
+		thrust_mat.albedo_color = Color(1.0, 0.96, 0.50, 0.94)
 
-	# Avanca em direcao ao alvo aparado
+	# Avanco fluido ate o alvo aparado (sem teleporte seco)
 	if target and is_instance_valid(target):
 		var to_t := target.global_position - global_position
 		to_t.y = 0.0
-		if to_t.length() > 1.8:
-			global_position = VauTerrain.clamp_to_map(global_position + to_t.normalized() * minf(2.8, to_t.length() - 1.4))
+		if to_t.length() > 1.7:
+			apply_lunge(to_t.normalized(), minf(16.0, (to_t.length() - 1.3) * 8.5))
 	else:
-		global_position = VauTerrain.clamp_to_map(global_position + forward_dir * 1.8)
+		apply_lunge(forward_dir, 11.5)
 
 	var mastery_bonus := 1.0 + float(get_mastery_level() - 1) * 0.10
-	var dmg := float(prof["heavy_dmg"]) * 1.85 * mastery_bonus * melee_damage_mult * warcry_dmg_mult * _get_mounted_damage_mult()
+	var dmg := float(prof["heavy_dmg"]) * 2.05 * mastery_bonus * melee_damage_mult * warcry_dmg_mult * _get_mounted_damage_mult()
 	attack_performed.emit({
 		"kind": "riposte",
 		"combo_step": 0,
 		"origin": global_position,
 		"forward": forward_dir,
-		"radius": float(prof["heavy_radius"]) + 0.9,
-		"arc_dot": 0.25,
+		"radius": float(prof["heavy_radius"]) + 1.1,
+		"arc_dot": 0.20,
 		"damage": dmg,
-		"posture": 85.0,
+		"posture": 92.0,
 		"break_guard": true,
-		"knockback_mult": 1.6,
+		"knockback_mult": 1.75,
 		"weapon_style": weapon_style,
 		"charge_ratio": 1.0,
 		"is_mixed_finisher": false,
@@ -1545,14 +1708,17 @@ func try_skill(slot: int = 0, lock_target: Node3D = null) -> bool:
 			bastion_timer = 8.0
 			skill_anim = 1.0
 			slash_kind = "spin"
-			slash_timer = 0.24
+			slash_timer = 0.26
+			_slash_dir_sign = 1.0
+			_slash_start_yaw = -2.2
+			_slash_sweep_total = 4.6
 			_play_glb_anim("cheer", 0.08, 0.45, true)
 		"sword_thrust":
 			thrust_anim = 1.0
 			slash_kind = "thrust"
 			slash_timer = 0.26
 			_play_glb_anim("thrust", 0.06, 0.42, true)
-			global_position = VauTerrain.clamp_to_map(global_position + forward_dir * 3.1)
+			apply_lunge(forward_dir, 18.5)
 			if riposte_window_timer > 0.0:
 				dmg *= 1.65
 				riposte_window_timer = 0.0
@@ -1570,27 +1736,39 @@ func try_skill(slot: int = 0, lock_target: Node3D = null) -> bool:
 			skill_anim = 1.0
 			slash_kind = "spin"
 			slash_timer = 0.36
+			_slash_dir_sign = 1.0
+			_slash_start_yaw = -2.5
+			_slash_sweep_total = 6.2
 			_play_glb_anim("spin", 0.08, 0.88, true)
 		"great_storm":
 			heavy_anim = 1.0
 			slash_kind = "heavy"
-			slash_timer = 0.32
+			slash_timer = 0.30
+			_slash_dir_sign = 1.0
+			_slash_start_yaw = -1.8
+			_slash_sweep_total = 3.8
 			_play_glb_anim("spin", 0.08, 0.48, true)
 			if slash_arc:
 				slash_arc.rotation_degrees.z = 8.0
-			global_position = VauTerrain.clamp_to_map(global_position + forward_dir * 1.7)
+			apply_lunge(forward_dir, 12.5)
 		"great_weight":
 			heavy_anim = 1.0
 			slash_kind = "spin"
-			slash_timer = 0.34
+			slash_timer = 0.32
+			_slash_dir_sign = 1.0
+			_slash_start_yaw = -2.0
+			_slash_sweep_total = 4.2
 			_play_glb_anim("heavy", 0.08, 0.50, true)
-			global_position = VauTerrain.clamp_to_map(global_position + forward_dir * 1.9)
+			apply_lunge(forward_dir, 13.5)
 		_:
 			skill_anim = 1.0
 			slash_kind = "spin" if sk_id == "halberd_sweep" else "heavy"
 			slash_timer = 0.28
+			_slash_dir_sign = 1.0
+			_slash_start_yaw = -1.7
+			_slash_sweep_total = 3.8 if sk_id == "halberd_sweep" else 2.8
 			_play_glb_anim("spin" if sk_id == "halberd_sweep" else "heavy", 0.08, 0.44, true)
-			global_position = VauTerrain.clamp_to_map(global_position + forward_dir * 1.45)
+			apply_lunge(forward_dir, 11.0)
 
 	skill_performed.emit({
 		"slot": slot,
@@ -1607,24 +1785,17 @@ func try_skill(slot: int = 0, lock_target: Node3D = null) -> bool:
 
 
 func try_dash(input_vec: Vector2, cam_yaw: float, lock_target: Node3D = null) -> bool:
-	if not alive or guard_break_timer > 0.0 or dash_cooldown > 0.0 or stamina < 14.0:
+	if not alive or guard_break_timer > 0.0 or dash_cooldown > 0.0 or stamina < 12.0:
 		return false
 	is_blocking = false
 	charging_heavy = false
 	brace_timer = 0.0
-	spend_stamina(22.0)
+	attack_cooldown = minf(attack_cooldown, 0.10) # Cancelamento agil de ataque por esquiva!
+	_input_buffer_action = ""
+	_input_buffer_timer = 0.0
+	spend_stamina(16.0)
 
-	# Mantem o corpo sempre voltado para a frente (camera ou alvo travado), usando animacao de esquiva direcional!
 	var cam_basis := Basis(Vector3.UP, cam_yaw)
-	if is_instance_valid(lock_target):
-		_face_target(lock_target)
-	else:
-		var cam_fwd := -cam_basis.z
-		cam_fwd.y = 0.0
-		if cam_fwd.length() > 0.05:
-			forward_dir = cam_fwd.normalized()
-			rotation.y = cam_yaw
-
 	var dir := forward_dir
 	if input_vec.length() > 0.05:
 		dir = cam_basis.x * input_vec.x + cam_basis.z * input_vec.y
@@ -1632,22 +1803,30 @@ func try_dash(input_vec: Vector2, cam_yaw: float, lock_target: Node3D = null) ->
 		if dir.length() > 0.05:
 			dir = dir.normalized()
 
+	if is_instance_valid(lock_target):
+		_face_target(lock_target)
+	else:
+		forward_dir = dir
+		rotation.y = atan2(-forward_dir.x, -forward_dir.z)
+
 	var right_dir := Vector3(-forward_dir.z, 0.0, forward_dir.x)
 	var d_fwd := dir.dot(forward_dir)
 	var d_side := dir.dot(right_dir)
 	var dodge_anim := "dodge"
-	if d_fwd < -0.35:
-		dodge_anim = "dodge_back"
-	elif absf(d_side) > absf(d_fwd) + 0.15:
-		dodge_anim = "dodge_right" if d_side > 0.0 else "dodge_left"
+	if is_instance_valid(lock_target):
+		if d_fwd < -0.35:
+			dodge_anim = "dodge_back"
+		elif absf(d_side) > absf(d_fwd) + 0.15:
+			dodge_anim = "dodge_right" if d_side > 0.0 else "dodge_left"
 
 	pending_attack_timer = 0.0
 	pending_attack_payload.clear()
+	lunge_vel = Vector3.ZERO
 	dash_dir = dir
-	dash_timer = 0.26
+	dash_timer = 0.24
 	invuln_timer = 0.42
-	dash_cooldown = 1.12
-	_play_glb_anim(dodge_anim, 0.06, 0.30, true)
+	dash_cooldown = 0.62
+	_play_glb_anim(dodge_anim, 0.05, 0.26, true)
 	return true
 
 
@@ -1775,6 +1954,7 @@ func take_damage(amount: float, from_pos: Vector3, attacker: Node3D = null, unbl
 		_play_glb_anim("hit", 0.06, 0.22, true)
 	hp = maxf(0.0, hp - final_dmg)
 	hit_flash = 0.28
+	_set_hit_overlay(Color(1.0, 0.26, 0.18, 0.52), 0.14)
 	if is_duel_dir_hit and not dir_matched and not unblockable:
 		trigger_duel_feedback("LADO ERRADO!", 0.65)
 	hero_damaged.emit(hp, max_hp, wounded_level)

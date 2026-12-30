@@ -1397,8 +1397,8 @@ func _build_battle_hud() -> void:
 	# --- TOPO ESQUERDO (COMPACTO) ---
 	var tl := PanelContainer.new()
 	tl.position = Vector2(14, 14)
-	tl.custom_minimum_size = Vector2(272, 0)
-	tl.add_theme_stylebox_override("panel", _accent_box(COL_BG_SOFT, COL_IRON, COL_GOLD, 3, 2, 10, 6))
+	tl.custom_minimum_size = Vector2(246, 0)
+	tl.add_theme_stylebox_override("panel", _accent_box(Color(0.045, 0.050, 0.065, 0.56), Color(0.28, 0.30, 0.36, 0.45), COL_GOLD, 2, 2, 9, 5))
 	screen_battle.add_child(tl)
 
 	var vtl := VBoxContainer.new()
@@ -1468,41 +1468,41 @@ func _build_battle_hud() -> void:
 	lbl_terrain_pill.add_theme_color_override("font_color", Color(0.84, 0.82, 0.72))
 	r_med.add_child(lbl_terrain_pill)
 
-	# --- TOPO CENTRAL: Objetivos + Barra do Chefe (Vida + Postura) + Mira Travada ---
+	# --- TOPO CENTRAL: Objetivos compactos + Barra do Chefe (Vida + Postura) ---
 	var tc := VBoxContainer.new()
 	tc.anchor_left = 0.5
 	tc.anchor_right = 0.5
-	tc.offset_left = -262
-	tc.offset_right = 262
-	tc.offset_top = 14
-	tc.add_theme_constant_override("separation", 4)
+	tc.offset_left = -255
+	tc.offset_right = 255
+	tc.offset_top = 10
+	tc.add_theme_constant_override("separation", 3)
 	tc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_battle.add_child(tc)
 
 	basic_obj_panel = PanelContainer.new()
-	basic_obj_panel.add_theme_stylebox_override("panel", _accent_box(COL_BG_SOFT, COL_IRON, COL_COBALT, 3, 2, 12, 4))
+	basic_obj_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.045, 0.050, 0.065, 0.54), Color(0.28, 0.30, 0.36, 0.40), COL_COBALT, 2, 2, 10, 2))
 	tc.add_child(basic_obj_panel)
 
 	lbl_basic_obj = Label.new()
 	lbl_basic_obj.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_basic_obj.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_basic_obj.add_theme_font_size_override("font_size", 12)
-	lbl_basic_obj.add_theme_color_override("font_color", COL_TEXT)
+	lbl_basic_obj.add_theme_font_size_override("font_size", 11)
+	lbl_basic_obj.add_theme_color_override("font_color", Color(0.92, 0.90, 0.86, 0.92))
 	basic_obj_panel.add_child(lbl_basic_obj)
 
 	feat_obj_panel = PanelContainer.new()
-	feat_obj_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.11, 0.09, 0.05, 0.84), COL_GOLD_DIM, COL_GOLD_BRIGHT, 3, 2, 12, 4))
+	feat_obj_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.10, 0.08, 0.04, 0.56), Color(0.56, 0.46, 0.24, 0.42), COL_GOLD_BRIGHT, 2, 2, 10, 2))
 	tc.add_child(feat_obj_panel)
 
 	lbl_feat_obj = Label.new()
 	lbl_feat_obj.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_feat_obj.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_feat_obj.add_theme_font_size_override("font_size", 12)
+	lbl_feat_obj.add_theme_font_size_override("font_size", 11)
 	lbl_feat_obj.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 	feat_obj_panel.add_child(lbl_feat_obj)
 
 	boss_box = PanelContainer.new()
-	boss_box.add_theme_stylebox_override("panel", _box(Color(0.14, 0.04, 0.04, 0.90), COL_CRIMSON, 1, 2, 14, 6))
+	boss_box.add_theme_stylebox_override("panel", _box(Color(0.12, 0.035, 0.035, 0.72), COL_CRIMSON, 1, 2, 12, 5))
 	boss_box.visible = false
 	tc.add_child(boss_box)
 
@@ -1566,43 +1566,49 @@ func _build_battle_hud() -> void:
 	lbl_tactical_eye_banner.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 	tactical_eye_overlay.add_child(lbl_tactical_eye_banner)
 
-	# --- TOPO DIREITO: Minimapa + Pausa + Mouse ---
+	# --- TOPO DIREITO: Minimapa compacto + Pausa/Mouse na mesma linha ---
 	var tr := VBoxContainer.new()
 	tr.anchor_left = 1.0
 	tr.anchor_right = 1.0
-	tr.offset_left = -168
-	tr.offset_right = -18
-	tr.offset_top = 16
-	tr.add_theme_constant_override("separation", 5)
+	tr.offset_left = -144
+	tr.offset_right = -14
+	tr.offset_top = 12
+	tr.add_theme_constant_override("separation", 4)
 	screen_battle.add_child(tr)
 
 	minimap = CompassMinimap.new()
-	minimap.custom_minimum_size = Vector2(150, 150)
+	minimap.custom_minimum_size = Vector2(128, 128)
 	tr.add_child(minimap)
 
+	var tr_btns := HBoxContainer.new()
+	tr_btns.add_theme_constant_override("separation", 4)
+	tr.add_child(tr_btns)
+
 	var b_pause := Button.new()
-	b_pause.text = "[Esc] Pausa"
+	b_pause.text = "[Esc]"
 	b_pause.focus_mode = Control.FOCUS_NONE
-	_style_action_btn(b_pause, COL_BG_SOFT, COL_IRON, COL_TEXT_DIM, 11)
+	b_pause.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_action_btn(b_pause, Color(0.05, 0.055, 0.07, 0.56), Color(0.30, 0.32, 0.38, 0.45), COL_TEXT_DIM, 10)
 	b_pause.pressed.connect(func() -> void: pause_requested.emit())
-	tr.add_child(b_pause)
+	tr_btns.add_child(b_pause)
 
 	btn_cursor_mode = Button.new()
-	btn_cursor_mode.text = "[Tab/Alt] Soltar Mouse"
+	btn_cursor_mode.text = "[Tab] Mouse"
 	btn_cursor_mode.focus_mode = Control.FOCUS_NONE
-	_style_action_btn(btn_cursor_mode, COL_BG_SOFT, COL_IRON, COL_TEXT_DIM, 11)
+	btn_cursor_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_action_btn(btn_cursor_mode, Color(0.05, 0.055, 0.07, 0.56), Color(0.30, 0.32, 0.38, 0.45), COL_TEXT_DIM, 10)
 	btn_cursor_mode.pressed.connect(func() -> void: cursor_toggle_pressed.emit())
-	tr.add_child(btn_cursor_mode)
+	tr_btns.add_child(btn_cursor_mode)
 
-	# --- BASE ESQUERDA: Vida + Folego (Stamina) + Impeto (compacto para nao cobrir o heroi) ---
+	# --- BASE ESQUERDA: Vida + Folego (Stamina) + Impeto (vidro fume compacto) ---
 	var bl := PanelContainer.new()
 	bl.anchor_top = 1.0
 	bl.anchor_bottom = 1.0
 	bl.offset_left = 14
-	bl.offset_right = 290
-	bl.offset_top = -114
-	bl.offset_bottom = -14
-	bl.add_theme_stylebox_override("panel", _accent_box(COL_BG_SOFT, COL_IRON, COL_GOLD, 3, 2, 11, 7))
+	bl.offset_right = 276
+	bl.offset_top = -104
+	bl.offset_bottom = -12
+	bl.add_theme_stylebox_override("panel", _accent_box(Color(0.045, 0.050, 0.065, 0.58), Color(0.28, 0.30, 0.36, 0.45), COL_GOLD, 2, 2, 10, 6))
 	screen_battle.add_child(bl)
 
 	var vbl := VBoxContainer.new()
@@ -1685,11 +1691,11 @@ func _build_battle_hud() -> void:
 	br.anchor_right = 1.0
 	br.anchor_top = 1.0
 	br.anchor_bottom = 1.0
-	br.offset_left = -504
+	br.offset_left = -458
 	br.offset_right = -14
-	br.offset_top = -96
-	br.offset_bottom = -14
-	br.add_theme_constant_override("separation", 4)
+	br.offset_top = -86
+	br.offset_bottom = -12
+	br.add_theme_constant_override("separation", 3)
 	br.alignment = BoxContainer.ALIGNMENT_END
 	screen_battle.add_child(br)
 
@@ -1704,7 +1710,7 @@ func _build_battle_hud() -> void:
 
 	var act_row := HBoxContainer.new()
 	act_row.alignment = BoxContainer.ALIGNMENT_END
-	act_row.add_theme_constant_override("separation", 5)
+	act_row.add_theme_constant_override("separation", 4)
 	br.add_child(act_row)
 
 	skill_btns.clear()
@@ -1712,8 +1718,8 @@ func _build_battle_hud() -> void:
 		var sb := Button.new()
 		sb.text = "[%d] Skill %d" % [i + 1, i + 1]
 		sb.focus_mode = Control.FOCUS_NONE
-		sb.custom_minimum_size = Vector2(118, 40)
-		_style_action_btn(sb, Color(0.16, 0.12, 0.06, 0.90), COL_GOLD, COL_TEXT, 10)
+		sb.custom_minimum_size = Vector2(106, 35)
+		_style_action_btn(sb, Color(0.14, 0.11, 0.05, 0.72), COL_GOLD, COL_TEXT, 10)
 		var slot_idx := i
 		sb.pressed.connect(func() -> void: skill_slot_pressed.emit(slot_idx))
 		act_row.add_child(sb)
@@ -1722,16 +1728,16 @@ func _build_battle_hud() -> void:
 	btn_rally = Button.new()
 	btn_rally.text = "[R] Firme"
 	btn_rally.focus_mode = Control.FOCUS_NONE
-	btn_rally.custom_minimum_size = Vector2(112, 40)
-	_style_action_btn(btn_rally, Color(0.08, 0.13, 0.20, 0.88), COL_IRON, COL_TEXT_DIM, 10)
+	btn_rally.custom_minimum_size = Vector2(98, 35)
+	_style_action_btn(btn_rally, Color(0.07, 0.11, 0.18, 0.72), COL_IRON, COL_TEXT_DIM, 10)
 	btn_rally.pressed.connect(func() -> void: rally_button_pressed.emit())
 	act_row.add_child(btn_rally)
 
 	lbl_key_hints = Label.new()
-	lbl_key_hints.text = "[Q] Duelo · [E] Forte/Parry · [Dir] Bloq/Finta · [F] Quebra · [Espaco] Esquiva"
+	lbl_key_hints.text = "[Q] Duelo · [E] Forte/Parry · [Dir] Bloq/Finta · [F] Quebra · [G] Foco · [Espaco] Esquiva"
 	lbl_key_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lbl_key_hints.add_theme_font_size_override("font_size", 10)
-	lbl_key_hints.add_theme_color_override("font_color", COL_TEXT_DIM)
+	lbl_key_hints.add_theme_color_override("font_color", Color(0.74, 0.72, 0.68, 0.72))
 	lbl_key_hints.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	lbl_key_hints.add_theme_constant_override("shadow_offset_x", 1)
 	lbl_key_hints.add_theme_constant_override("shadow_offset_y", 1)
@@ -1743,12 +1749,12 @@ func _build_battle_hud() -> void:
 	cabo_cmd_panel.anchor_right = 0.5
 	cabo_cmd_panel.anchor_top = 1.0
 	cabo_cmd_panel.anchor_bottom = 1.0
-	cabo_cmd_panel.offset_left = -256
-	cabo_cmd_panel.offset_right = 118
-	cabo_cmd_panel.offset_top = -68
-	cabo_cmd_panel.offset_bottom = -14
+	cabo_cmd_panel.offset_left = -248
+	cabo_cmd_panel.offset_right = 122
+	cabo_cmd_panel.offset_top = -62
+	cabo_cmd_panel.offset_bottom = -12
 	cabo_cmd_panel.visible = false
-	cabo_cmd_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.06, 0.075, 0.115, 0.86), COL_GOLD_DIM, COL_GOLD_BRIGHT, 2, 2, 8, 5))
+	cabo_cmd_panel.add_theme_stylebox_override("panel", _accent_box(Color(0.05, 0.065, 0.10, 0.62), COL_GOLD_DIM, COL_GOLD_BRIGHT, 2, 2, 8, 4))
 	screen_battle.add_child(cabo_cmd_panel)
 
 	var cv := VBoxContainer.new()
@@ -2043,11 +2049,11 @@ func set_cursor_free_indicator(is_free: bool) -> void:
 	_cursor_free_state = is_free
 	if btn_cursor_mode:
 		if is_free:
-			btn_cursor_mode.text = "[Tab/Alt] Mouse Livre"
-			_style_action_btn(btn_cursor_mode, Color(0.28, 0.20, 0.07, 0.95), COL_GOLD_BRIGHT, COL_GOLD_BRIGHT, 11)
+			btn_cursor_mode.text = "[Tab] Livre"
+			_style_action_btn(btn_cursor_mode, Color(0.28, 0.20, 0.07, 0.92), COL_GOLD_BRIGHT, COL_GOLD_BRIGHT, 10)
 		else:
-			btn_cursor_mode.text = "[Tab/Alt] Soltar Mouse"
-			_style_action_btn(btn_cursor_mode, COL_BG_SOFT, COL_IRON, COL_TEXT_DIM, 11)
+			btn_cursor_mode.text = "[Tab] Mouse"
+			_style_action_btn(btn_cursor_mode, Color(0.05, 0.055, 0.07, 0.56), Color(0.30, 0.32, 0.38, 0.45), COL_TEXT_DIM, 10)
 	_refresh_key_hints()
 
 
@@ -2085,14 +2091,19 @@ func show_alert(msg: String, col: Color) -> void:
 	lbl_alert.text = msg
 	lbl_alert.add_theme_color_override("font_color", col)
 	lbl_alert.visible = true
-	alert_timer = 3.8
+	alert_timer = 2.6
 
 
 func set_boss(boss_name: String, hp: float, max_hp: float, posture: float, max_posture: float, staggered: bool, duel_on: bool, visible_flag: bool) -> void:
 	boss_box.visible = visible_flag
+	# Durante duelo com chefe, oculta as faixas de objetivo para abrir o campo de visao!
+	if basic_obj_panel:
+		basic_obj_panel.visible = not (visible_flag and duel_on)
+	if feat_obj_panel:
+		feat_obj_panel.visible = not (visible_flag and duel_on)
 	if visible_flag:
-		var prefix := "CIRCULO DE DUELO · " if duel_on else "FEITO EXTRAORDINARIO · "
-		var tag := "  [POSTURA QUEBRADA · 1.6x!]" if staggered else ""
+		var prefix := "DUELO · " if duel_on else ""
+		var tag := "  [POSTURA QUEBRADA!]" if staggered else ""
 		lbl_boss_name.text = "%s%s%s" % [prefix, boss_name.to_upper(), tag]
 		bar_boss.max_value = maxf(1.0, max_hp)
 		bar_boss.value = hp

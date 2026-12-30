@@ -142,6 +142,7 @@ var medic_used_count := 0
 
 var volleys: Array[Dictionary] = []
 var fx_bursts: Array[Dictionary] = []
+var fx_sparks: Array[Dictionary] = []
 var float_texts: Array[Dictionary] = []
 
 
@@ -231,6 +232,10 @@ func clear_entities() -> void:
 		if is_instance_valid(fx["node"]):
 			fx["node"].queue_free()
 	fx_bursts.clear()
+	for sp in fx_sparks:
+		if is_instance_valid(sp["node"]):
+			sp["node"].queue_free()
+	fx_sparks.clear()
 	for ft in float_texts:
 		if is_instance_valid(ft["node"]):
 			ft["node"].queue_free()
@@ -2209,42 +2214,53 @@ func _on_hero_attack(info: Dictionary) -> void:
 					hero.add_impetus(24.0)
 					morale = clampf(morale + 10.0, 0.0, 100.0)
 					audio.play_sfx("riposte", -1.5, 0.90)
-					hit_stop_requested.emit(0.115)
+					hit_stop_requested.emit(0.11)
 					camera_shake_requested.emit(0.68)
-					_spawn_burst(e.global_position + Vector3(0.0, 1.4, 0.0), Color(1.0, 0.90, 0.28), 3.8)
-					_spawn_float_text(e.global_position + Vector3(0.0, 3.2, 0.0), "EXECUCAO! +%d HP" % int(heal_exec), Color(1.0, 0.94, 0.36), 1.40)
-					alert_triggered.emit("EXECUCAO EM %s! (+%d Vida · +24 Impeto · +10 Moral)" % [e.unit_name.to_upper(), int(heal_exec)], Color(1.0, 0.90, 0.34))
+					_spawn_burst(e.global_position + Vector3(0.0, 1.35, 0.0), Color(1.0, 0.90, 0.28), 3.6)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.35, 0.0), forward, Color(1.0, 0.92, 0.36), 14, 1.35)
+					_spawn_float_text(e.global_position + Vector3(0.0, 3.0, 0.0), "EXECUCAO! +%d" % int(heal_exec), Color(1.0, 0.94, 0.36), 1.25)
+					if is_big_exec:
+						alert_triggered.emit("EXECUCAO EM %s! (+%d Vida · +24 Impeto)" % [e.unit_name.to_upper(), int(heal_exec)], Color(1.0, 0.90, 0.34))
+				elif was_alive and not e.alive:
+					audio.play_sfx("kill_confirm", -4.5, randf_range(0.92, 1.08))
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.25, 0.0), forward, Color(1.0, 0.72, 0.32), 10, 1.15)
+					hit_stop_requested.emit(0.042)
 
 				if kind == "riposte":
 					ripostes_landed += 1
-					_spawn_burst(e.global_position + Vector3(0.0, 1.3, 0.0), Color(1.0, 0.92, 0.34), 3.1)
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.8, 0.0), "CONTRA-ATAQUE! %d" % real_dmg, Color(1.0, 0.92, 0.30), 1.35)
+					_spawn_burst(e.global_position + Vector3(0.0, 1.3, 0.0), Color(1.0, 0.92, 0.34), 3.0)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.35, 0.0), forward, Color(1.0, 0.95, 0.45), 14, 1.30)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.7, 0.0), "CONTRA! %d" % real_dmg, Color(1.0, 0.92, 0.30), 1.25)
 				elif bool(res.get("dir_blocked", false)):
 					audio.play_sfx("block", -5.5, 1.05)
-					_spawn_burst(e.global_position + Vector3(0.0, 1.4, 0.0), Color(0.75, 0.88, 1.0), 1.2)
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.6, 0.0), "GUARDA FECHADA! TROQUE LADO / [F]", Color(0.78, 0.86, 0.96), 0.96)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.4, 0.0), -forward, Color(0.82, 0.92, 1.0), 8, 0.95)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.5, 0.0), "BLOQ", Color(0.78, 0.86, 0.96), 0.88)
 				elif bool(res.get("marked", false)):
-					_spawn_burst(e.global_position + Vector3(0.0, 1.3, 0.0), Color(0.32, 0.96, 1.0), 2.2)
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.7, 0.0), "BRECHA! %d" % real_dmg, Color(0.36, 0.96, 1.0), 1.22)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.3, 0.0), forward, Color(0.32, 0.96, 1.0), 10, 1.15)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.6, 0.0), "%d!" % real_dmg, Color(0.36, 0.96, 1.0), 1.18)
 				elif bool(res.get("flanked", false)):
 					flank_hits_landed += 1
-					_spawn_burst(e.global_position + Vector3(0.0, 1.2, 0.0), Color(1.0, 0.78, 0.22), 2.0)
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.7, 0.0), "FLANCO! (+35%%) %d" % real_dmg, Color(1.0, 0.84, 0.26), 1.2)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.25, 0.0), forward, Color(1.0, 0.82, 0.24), 10, 1.15)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.6, 0.0), "FLANCO %d" % real_dmg, Color(1.0, 0.84, 0.26), 1.12)
 				elif bool(res["shield_broken"]):
 					audio.play_sfx("guard_break", -3.0)
-					_spawn_burst(e.global_position + Vector3(0.0, 1.2, 0.0), Color(1.0, 0.62, 0.18), 2.2)
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.7, 0.0), "ESCUDO QUEBRADO! %d" % real_dmg, Color(1.0, 0.68, 0.20), 1.2)
+					_spawn_burst(e.global_position + Vector3(0.0, 1.2, 0.0), Color(1.0, 0.62, 0.18), 2.4)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.25, 0.0), forward, Color(0.86, 0.60, 0.28), 14, 1.25)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.7, 0.0), "QUEBRA! %d" % real_dmg, Color(1.0, 0.68, 0.20), 1.18)
 				elif bool(res["shield_blocked"]):
-					audio.play_sfx("block", -6.0, 0.9)
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.4, 0.0), "ESCUDO! USE [E] (%d)" % real_dmg, Color(0.76, 0.80, 0.86), 0.94)
+					audio.play_sfx("block", -6.0, 0.92)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.3, 0.0), -forward, Color(0.88, 0.90, 0.95), 7, 0.85)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.4, 0.0), "ESCUDO (%d)" % real_dmg, Color(0.76, 0.80, 0.86), 0.86)
 				elif kind == "heavy":
 					heavy_hits_landed += 1
-					var tag := "FINALIZADOR! %d" % real_dmg if is_mixed else "FORTE! %d" % real_dmg
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.6, 0.0), tag, Color(1.0, 0.62, 0.22), 1.15)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.3, 0.0), forward, Color(1.0, 0.66, 0.22), 11, 1.20)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.5, 0.0), "%d!" % real_dmg, Color(1.0, 0.68, 0.24), 1.14)
 				elif bool(res["crit"]):
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.5, 0.0), "CRITICO! %d" % real_dmg, Color(1.0, 0.92, 0.36), 1.12)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.3, 0.0), forward, Color(1.0, 0.92, 0.36), 10, 1.10)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.5, 0.0), "%d!" % real_dmg, Color(1.0, 0.92, 0.36), 1.10)
 				else:
-					_spawn_float_text(e.global_position + Vector3(0.0, 2.3, 0.0), "%d" % real_dmg, Color(0.95, 0.94, 0.90), 0.95)
+					_spawn_sparks(e.global_position + Vector3(0.0, 1.25, 0.0), forward, Color(1.0, 0.86, 0.56), 6 if combo_step < 3 else 9, 0.92 if combo_step < 3 else 1.12)
+					_spawn_float_text(e.global_position + Vector3(0.0, 2.3, 0.0), "%d" % real_dmg, Color(0.95, 0.94, 0.90), 0.90)
 				hits += 1
 
 	# Acerta Carrocas / Postos (1.2 e 2.2) e Estandarte da Colina Vermelha (1.3)!
@@ -2275,8 +2291,10 @@ func _on_hero_attack(info: Dictionary) -> void:
 		else:
 			hero.add_impetus(float(hits) * (8.5 if combo_step < 3 else 12.5))
 			hero.add_mastery(float(hits) * 11.0)
-			audio.play_sfx("hit", -5.0, randf_range(0.92, 1.08))
-			camera_shake_requested.emit(0.16 if combo_step < 3 else 0.30)
+			audio.play_sfx("hit", -4.5, randf_range(0.90, 1.10))
+			if combo_step == 3:
+				hit_stop_requested.emit(0.036)
+			camera_shake_requested.emit(0.20 if combo_step < 3 else 0.36)
 
 
 func _on_hero_skill(info: Dictionary) -> void:
@@ -2386,12 +2404,13 @@ func _on_hero_parry(attacker: Node3D, pos: Vector3, bastion_active: bool) -> voi
 
 	if attacker and is_instance_valid(attacker) and attacker is VauUnit:
 		var au := attacker as VauUnit
-		au.add_posture(65.0)
+		au.add_posture(68.0)
 		au.apply_stagger(2.05)
-		_spawn_float_text(pos + Vector3(0.0, 1.4, 0.0), "PARRY! [CLIQUE = CONTRA-ATAQUE]", Color(1.0, 0.95, 0.35), 1.25)
-		alert_triggered.emit("PARRY PERFEITO em %s! Clique para CONTRA-ATAQUE letal!" % au.unit_name, Color(1.0, 0.92, 0.32))
+		_spawn_sparks(pos, (au.global_position - pos).normalized(), Color(1.0, 0.96, 0.55), 16, 1.40)
+		_spawn_float_text(pos + Vector3(0.0, 1.4, 0.0), "PARRY!", Color(1.0, 0.95, 0.35), 1.25)
 	else:
-		_spawn_float_text(pos + Vector3(0.0, 1.4, 0.0), "PARRY PERFEITO!", Color(1.0, 0.95, 0.35), 1.25)
+		_spawn_sparks(pos, hero.forward_dir, Color(1.0, 0.96, 0.55), 14, 1.25)
+		_spawn_float_text(pos + Vector3(0.0, 1.4, 0.0), "PARRY!", Color(1.0, 0.95, 0.35), 1.25)
 
 	if bastion_active:
 		audio.play_sfx("skill", -4.0, 1.2)
@@ -2404,8 +2423,8 @@ func _on_hero_parry(attacker: Node3D, pos: Vector3, bastion_active: bool) -> voi
 
 
 func _on_hero_block(pos: Vector3) -> void:
-	audio.play_sfx("block", -6.0)
-	_spawn_burst(pos, Color(0.55, 0.85, 1.0), 1.3)
+	audio.play_sfx("block", -5.5, randf_range(0.94, 1.08))
+	_spawn_sparks(pos, hero.forward_dir, Color(0.76, 0.92, 1.0), 8, 1.0)
 
 
 func _on_hero_guard_broken(pos: Vector3) -> void:
@@ -2413,8 +2432,8 @@ func _on_hero_guard_broken(pos: Vector3) -> void:
 	camera_shake_requested.emit(0.58)
 	damage_flash_requested.emit(0.65)
 	_spawn_burst(pos, Color(1.0, 0.28, 0.20), 2.5)
-	_spawn_float_text(pos + Vector3(0.0, 1.3, 0.0), "GUARDA QUEBRADA!", Color(1.0, 0.30, 0.22), 1.3)
-	alert_triggered.emit("GUARDA QUEBRADA! Use Parry [E/Dir] no clarao ou Contra-Quebra [F]!", Color(1.0, 0.35, 0.24))
+	_spawn_sparks(pos, -hero.forward_dir, Color(1.0, 0.42, 0.22), 12, 1.15)
+	_spawn_float_text(pos + Vector3(0.0, 1.3, 0.0), "GUARDA QUEBRADA!", Color(1.0, 0.30, 0.22), 1.20)
 
 
 func _on_hero_feint(feint_dir: String, pos: Vector3) -> void:
@@ -2830,22 +2849,52 @@ func _step_volleys(delta: float) -> void:
 
 
 func _spawn_burst(pos: Vector3, col: Color, max_r: float) -> void:
+	# Anel de onda de choque horizontal nitido (substitui esfera translucida)
 	var m := MeshInstance3D.new()
-	var s := SphereMesh.new()
-	s.radius = 0.26
-	s.height = 0.52
-	m.mesh = s
+	var t := TorusMesh.new()
+	t.inner_radius = 0.22
+	t.outer_radius = 0.34
+	t.rings = 20
+	t.ring_segments = 6
+	m.mesh = t
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.36)
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.65)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 2.0
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.material_override = mat
-	m.position = pos
+	m.position = Vector3(pos.x, VauTerrain.get_height(pos.x, pos.z) + 0.22, pos.z)
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(m)
-	fx_bursts.append({"node": m, "mat": mat, "timer": 0.24, "dur": 0.24, "max_r": minf(max_r * 0.72, 2.2)})
+	fx_bursts.append({"node": m, "mat": mat, "timer": 0.26, "dur": 0.26, "max_r": minf(max_r * 1.15, 4.2)})
+
+
+func _spawn_sparks(pos: Vector3, dir: Vector3, col: Color, count := 8, speed_mult := 1.0) -> void:
+	# Faiscas metalicas direcionais e estilhas com gravidade real
+	var base_d := dir
+	base_d.y = 0.0
+	if base_d.length() < 0.05:
+		base_d = Vector3(0.0, 0.0, -1.0)
+	else:
+		base_d = base_d.normalized()
+	for i in range(count):
+		var sp := MeshInstance3D.new()
+		var b := BoxMesh.new()
+		b.size = Vector3(0.045, 0.045, randf_range(0.22, 0.42))
+		sp.mesh = b
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = col
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sp.material_override = smat
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.position = pos + Vector3(randf_range(-0.18, 0.18), randf_range(-0.15, 0.22), randf_range(-0.18, 0.18))
+		add_child(sp)
+		var spread := Vector3(randf_range(-1.0, 1.0), randf_range(0.35, 1.35), randf_range(-1.0, 1.0)).normalized()
+		var vel := (base_d * 0.65 + spread * 0.95).normalized() * randf_range(4.8, 10.5) * speed_mult
+		var dur := randf_range(0.20, 0.36)
+		fx_sparks.append({"node": sp, "mat": smat, "vel": vel, "timer": dur, "dur": dur})
 
 
 func _step_fx(delta: float) -> void:
@@ -2858,11 +2907,32 @@ func _step_fx(delta: float) -> void:
 				(fx_node as Node).queue_free()
 		else:
 			var prog := 1.0 - float(fx["timer"]) / float(fx["dur"])
-			var sc := lerpf(0.45, float(fx["max_r"]), prog)
-			(fx_node as Node3D).scale = Vector3.ONE * sc
-			fx["mat"].albedo_color.a = (1.0 - prog) * 0.38
+			var eased := 1.0 - pow(1.0 - prog, 2.2)
+			var sc := lerpf(0.65, float(fx["max_r"]), eased)
+			(fx_node as Node3D).scale = Vector3(sc, 0.45, sc)
+			fx["mat"].albedo_color.a = (1.0 - prog) * 0.68
 			kept.append(fx)
 	fx_bursts = kept
+
+	var kept_sp: Array[Dictionary] = []
+	for sp in fx_sparks:
+		sp["timer"] = float(sp["timer"]) - delta
+		var sp_node: Variant = sp["node"]
+		if float(sp["timer"]) <= 0.0 or not is_instance_valid(sp_node):
+			if is_instance_valid(sp_node):
+				(sp_node as Node).queue_free()
+		else:
+			var n := sp_node as Node3D
+			var v: Vector3 = sp["vel"]
+			v.y -= 18.0 * delta
+			sp["vel"] = v
+			n.position += v * delta
+			if v.length() > 0.2:
+				n.look_at(n.position + v, Vector3.UP)
+			var prog := 1.0 - float(sp["timer"]) / float(sp["dur"])
+			sp["mat"].albedo_color.a = 1.0 - prog
+			kept_sp.append(sp)
+	fx_sparks = kept_sp
 
 
 func _spawn_float_text(pos: Vector3, txt: String, col: Color, scale_mult := 1.0) -> void:
@@ -2870,14 +2940,14 @@ func _spawn_float_text(pos: Vector3, txt: String, col: Color, scale_mult := 1.0)
 	lbl.text = txt
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.no_depth_test = true
-	lbl.font_size = int(round(28.0 * minf(scale_mult, 1.25)))
-	lbl.outline_size = 5
+	lbl.font_size = int(round(24.0 * minf(scale_mult, 1.22)))
+	lbl.outline_size = 4
 	lbl.modulate = col
-	lbl.outline_modulate = Color(0.05, 0.04, 0.04, 0.95)
-	lbl.pixel_size = 0.0052
-	lbl.position = pos + Vector3(randf_range(-0.28, 0.28), 0.0, randf_range(-0.16, 0.16))
+	lbl.outline_modulate = Color(0.05, 0.04, 0.04, 0.92)
+	lbl.pixel_size = 0.0046
+	lbl.position = pos + Vector3(randf_range(-0.26, 0.26), 0.0, randf_range(-0.14, 0.14))
 	add_child(lbl)
-	float_texts.append({"node": lbl, "timer": 0.95, "dur": 0.95})
+	float_texts.append({"node": lbl, "timer": 0.72, "dur": 0.72})
 
 
 func _step_float_texts(delta: float) -> void:
